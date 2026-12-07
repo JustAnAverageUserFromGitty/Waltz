@@ -67,6 +67,14 @@ first time you open the notes, the PC also installs its note reader (`onnxruntim
 minute or two. The notes come from Spotify's Basic Pitch model (Apache-2.0, see `models/`). They're
 clearest for piano and solo instruments and rougher for full bands and orchestras.
 
+### Use a real score
+
+The notes your PC hears in a recording are good, but not perfect. For a piece you care about,
+download its score as a **MIDI** file (on MuseScore: Download → MIDI), then open the notes screen in
+Waltz, tap **Score…** and pick the file. Your PC lines the score up with the recording, following
+the performer's speeding up and slowing down, so you see the real notes, both hands and bar lines.
+If MuseScore is installed on the PC, its own files and MusicXML work too.
+
 ## Updates happen by themselves
 Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
 - **The PC** checks every 2 minutes. When there's a new version it copies in the changed files and restarts, waiting until nobody has played music for 3 minutes. Your `data` folder and password are never touched. Each update is listed in the log (Waltz Control → 3).

@@ -1326,11 +1326,12 @@ def song_notes(vid):
     if not ID_RE.match(vid):
         abort(404)
     done = NOTES / f"{vid}.json"
-    if done.exists():
-        r = make_response(done.read_bytes())
-        r.headers["Content-Type"] = "application/json"
-        r.headers["Cache-Control"] = "private, max-age=31536000"
-        return r
+    for f in (SCORES / f"{vid}.json", done):     # a score you gave it wins over the notes it heard
+        if f.exists():
+            r = make_response(f.read_bytes())
+            r.headers["Content-Type"] = "application/json"
+            r.headers["Cache-Control"] = "no-cache"
+            return r
     notes_ready()
     src = cached(vid, "webm") or cached(vid, "m4a")
     if not src:
@@ -1339,6 +1340,110 @@ def song_notes(vid):
         note_jobs.add(vid)
         note_pool.submit(make_notes, vid, src)
     return jsonify(wait=True), 202
+
+
+# ======================= scores =======================
+# A score file you have (a MIDI from MuseScore, say) for a song: lined up with the recording, its
+# notes replace the ones the PC heard, and bring bar lines and the two hands.
+SCORES = DATA / "scores"
+score_state: dict = {}          # vid -> {"state": "working" | "failed", "error": ...}
+SCORE_TYPES = (".mid", ".midi", ".mscz", ".mscx", ".mxl", ".musicxml", ".xml")
+
+
+def find_musescore():
+    """MuseScore on this PC, if it's installed (it converts its own files and MusicXML to MIDI)."""
+    import shutil as sh
+    for name in ("MuseScore4", "MuseScore3", "mscore", "musescore"):
+        if sh.which(name):
+            return sh.which(name)
+    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", "")):
+        for v in ("MuseScore 4", "MuseScore 3"):
+            exe = Path(base) / v / "bin" / (v.replace(" ", "") + ".exe")
+            if base and exe.exists():
+                return str(exe)
+    return None
+
+
+def score_midi(data, ext):
+    """The uploaded file as MIDI bytes."""
+    if ext in (".mid", ".midi"):
+        return data
+    exe = find_musescore()
+    if not exe:
+        raise ValueError("For this kind of file, install MuseScore on the PC (or download the MIDI version)")
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        src, out = Path(d) / ("score" + ext), Path(d) / "score.mid"
+        src.write_bytes(data)
+        subprocess.run([exe, "-o", str(out), str(src)], capture_output=True, timeout=120)
+        if not out.exists():
+            raise ValueError("MuseScore couldn't convert that file")
+        return out.read_bytes()
+
+
+def make_score(vid, score):
+    try:
+        import align
+        import notes as nt
+        src = None
+        for _ in range(60):                     # the PC may still be getting the song
+            src = cached(vid, "webm") or cached(vid, "m4a")
+            if src:
+                break
+            keep_copy(vid, "opus"); time.sleep(3)
+        if not src:
+            raise RuntimeError("couldn't get the song")
+        x = song_samples(src, nt.SR)
+        heard_file = NOTES / f"{vid}.json"
+        if heard_file.exists():
+            heard = json.loads(heard_file.read_text()).get("notes") or []
+        else:
+            heard = nt.transcribe(x)
+            NOTES.mkdir(exist_ok=True); heard_file.write_text(json.dumps({"notes": heard}, separators=(",", ":")))
+        out = align.align(score, x, nt.SR, heard)
+        out["src"] = "score"
+        SCORES.mkdir(exist_ok=True)
+        (SCORES / f"{vid}.json").write_text(json.dumps(out, separators=(",", ":")))
+        score_state.pop(vid, None)
+        log(f"score lined up for {vid} (match {out['match']:.0%})")
+    except Exception as e:
+        score_state[vid] = {"state": "failed", "error": str(e)}
+        log(f"score for {vid} failed: {e}")
+
+
+@app.route("/api/score/<vid>", methods=["GET", "POST", "DELETE"])
+def song_score(vid):
+    if not ID_RE.match(vid):
+        abort(404)
+    done = SCORES / f"{vid}.json"
+    if request.method == "DELETE":
+        done.unlink(missing_ok=True); (SCORES / f"{vid}.mid").unlink(missing_ok=True)
+        return jsonify(ok=True)
+    if request.method == "POST":
+        name = (request.args.get("name") or "score.mid").lower()
+        ext = os.path.splitext(name)[1]
+        data = request.get_data(cache=False)
+        if ext not in SCORE_TYPES:
+            return jsonify(error="Pick a MIDI file (.mid), or a MuseScore or MusicXML file"), 400
+        if not data or len(data) > 5 * 1024 * 1024:
+            return jsonify(error="That file is empty or too big"), 400
+        try:
+            import midi
+            raw = score_midi(data, ext)
+            score = midi.read(raw)
+        except Exception as e:
+            return jsonify(error=str(e) if isinstance(e, ValueError) else "That file couldn't be read"), 400
+        SCORES.mkdir(exist_ok=True)
+        (SCORES / f"{vid}.mid").write_bytes(raw)
+        done.unlink(missing_ok=True)
+        score_state[vid] = {"state": "working"}
+        note_pool.submit(make_score, vid, score)
+        return jsonify(state="working", notes=len(score["notes"])), 202
+    if vid in score_state:
+        return jsonify(**score_state[vid])
+    if done.exists():
+        return jsonify(state="ready", match=json.loads(done.read_text()).get("match"))
+    return jsonify(state="none")
 
 
 def parse_range(total):
