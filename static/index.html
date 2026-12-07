@@ -118,6 +118,9 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 .fhead{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;letter-spacing:.5px;text-align:center}
 #fArt{width:100%;aspect-ratio:1;margin:auto 0;border-radius:8px;box-shadow:0 10px 40px #0009}
 #full:not(.noBg) #fArt{visibility:hidden}
+#fGlow{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(105% 62% at 50% 36%,var(--accent),transparent 72%);mix-blend-mode:screen}
+#fFlash{position:absolute;inset:0;pointer-events:none;opacity:0;background:#fff}
+#fArt,#mArt{will-change:transform}
 .frow{display:flex;align-items:center;gap:12px}
 .frow .meta .t{font-size:22px;font-weight:700}
 .frow .meta .a{font-size:15px;color:#ddd}
@@ -295,7 +298,7 @@ button.offbadge{color:var(--gold2)}
 </nav>
 
 <section id="full" class="noBg">
-  <div id="fBg"></div><div id="fShade"></div>
+  <div id="fBg"></div><div id="fShade"></div><div id="fGlow"></div><div id="fFlash"></div>
   <div id="fIn">
     <div class="fhead">
       <button class="iconbtn" id="fClose" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></button>
@@ -732,6 +735,7 @@ function render() {
         <button class="item" data-smart><span>Smart downloads<br><span class="muted" style="font-size:12px">Keeps your 30 most-played songs on this phone, so they play even when your PC is off</span></span><i class="switch ${smartOn() ? 'on' : ''}"></i></button>
         <button class="item" data-autoplay><span>Autoplay<br><span class="muted" style="font-size:12px">When your music ends, keep playing similar songs</span></span><i class="switch ${localStorage.getItem('autoplay') === '0' ? '' : 'on'}"></i></button>
         ${navigator.audioSession ? `<button class="item" data-mix><span>Play alongside other apps<br><span class="muted" style="font-size:12px">Other sounds (videos, games, calls) don't pause your music. Your music then follows the silent switch and stops when the phone locks</span></span><i class="switch ${localStorage.getItem('mix') === '1' ? 'on' : ''}"></i></button>` : ''}
+        <button class="item" data-beats><span>Beat effects<br><span class="muted" style="font-size:12px">The artwork pulses and hits with the music</span></span><i class="switch ${beatsOn() ? 'on' : ''}"></i></button>
         <button class="item" data-cleanup><span>Auto-remove songs not played in 90 days<br><span class="muted" style="font-size:12px">Liked &amp; playlist songs are never removed</span></span><i class="switch ${localStorage.getItem('cleanup') === '1' ? 'on' : ''}"></i></button>
         <button class="item danger" data-clearall>Remove all downloads</button></div>
       <h2>Appearance</h2>
@@ -898,6 +902,7 @@ $('#main').addEventListener('click', e => {
   if (th) { const [k, v] = th.dataset.theme.split(':'); localStorage.setItem('theme', JSON.stringify({ ...theme(), [k]: v })); applyTheme(); return render(); }
   if (t.closest('[data-reorder]')) { view.edit = !view.edit; view.f = ''; return render(); }
   if (view.edit && t.closest('#plrows')) return;
+  if (t.closest('[data-beats]')) { localStorage.setItem('beats', beatsOn() ? '0' : '1'); pulseWake(); return render(); }
   if (t.closest('[data-mix]')) { localStorage.setItem('mix', localStorage.getItem('mix') === '1' ? '0' : '1'); applyMix(); toast(localStorage.getItem('mix') === '1' ? 'Waltz will play alongside other apps' : 'Other apps will pause Waltz, as before'); return render(); }
   if (t.closest('[data-autoplay]')) { localStorage.setItem('autoplay', localStorage.getItem('autoplay') === '0' ? '1' : '0'); autoFor = ''; return render(); }
   if (t.closest('[data-cleanup]')) { localStorage.setItem('cleanup', localStorage.getItem('cleanup') === '1' ? '0' : '1'); autoCleanup(); return render(); }
@@ -1283,6 +1288,62 @@ $('#vol').value = localStorage.getItem('vol') || 100;
 $('#vol').addEventListener('pointerdown', volSetup); $('#vol').addEventListener('touchstart', volSetup, { passive: true });
 $('#vol').addEventListener('input', () => { localStorage.setItem('vol', $('#vol').value); setVol(+$('#vol').value); });
 if (+$('#vol').value < 100) { if (volNative) setVol(+$('#vol').value); else addEventListener('touchend', () => { volSetup(); setVol(+$('#vol').value); }, { once: true }); }   // iPhone needs a tap first
+/* ---- beat effects ----
+   The PC works out each song's loudness and hits (kick drums, big chords) once; here the artwork
+   follows them: it swells with the loudness, punches on each hit, and the biggest hits get a
+   tiny shake and flash. Nothing here touches the sound itself. */
+const beatsOn = () => (localStorage.getItem('beats') ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1')) === '1';
+const pulses = new Map();   // song id -> data, or 'wait'
+let pulseRun = false, kick = 0, flash = 0, shake = 0, hp = 0, lastIdx = -1, lastT = 0, lastImpact = 0;
+async function getPulse(id) {
+  if (pulses.has(id) || !canStream()) return;
+  pulses.set(id, 'wait');
+  for (let i = 0; i < 20 && queue[qi]?.id === id; i++) {
+    try {
+      const r = await api('/api/pulse/' + id);
+      if (r.status === 200) { const d = await r.json(); pulses.set(id, d.e?.length ? d : null); hp = 0; lastIdx = -1; return pulseWake(); }
+    } catch {}
+    await new Promise(r => setTimeout(r, 4000));
+  }
+  pulses.delete(id);   // try again another time
+}
+const pulseActive = () => beatsOn() && !document.hidden && !audio.paused && $('#full').classList.contains('open');
+function pulseWake() {
+  const t = queue[qi]; if (t && beatsOn()) getPulse(t.id);
+  if (!pulseRun && pulseActive()) { pulseRun = true; lastT = performance.now(); requestAnimationFrame(pulseTick); }
+  if (!pulseActive()) pulseRest();
+}
+function pulseRest() { $('#fArt').style.transform = $('#mArt').style.transform = ''; $('#fGlow').style.opacity = $('#fFlash').style.opacity = 0; kick = flash = shake = 0; }
+function pulseTick(now) {
+  if (!pulseActive()) { pulseRun = false; return pulseRest(); }
+  requestAnimationFrame(pulseTick);
+  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  const d = pulses.get(queue[qi]?.id);
+  kick *= Math.exp(-dt * 9); flash *= Math.exp(-dt * 22); shake *= Math.exp(-dt * 30);
+  let env = 0;
+  if (d && d !== 'wait') {
+    const idx = Math.floor((audio.currentTime - (d.lag || 0)) * d.fps);
+    env = (d.e[Math.max(0, Math.min(d.e.length - 1, idx))] || 0) / 99;
+    if (idx < lastIdx || idx - lastIdx > d.fps) {   // jumped (seek, new song): find our place
+      let lo = 0, hi = d.h.length; while (lo < hi) { const m = (lo + hi) >> 1; if (d.h[m][0] < idx) lo = m + 1; else hi = m; } hp = lo;
+    }
+    while (hp < d.h.length && d.h[hp][0] <= idx) {
+      const [at, st] = d.h[hp++], s = st / 99;
+      if (idx - at > 2) continue;                    // too late to show
+      kick = Math.max(kick, s);
+      if (s > 0.75 && now - lastImpact > 280) { lastImpact = now; flash = Math.max(flash, (s - 0.7) * 0.5); shake = 1; }
+    }
+    lastIdx = idx;
+  }
+  const sx = shake * (Math.random() - 0.5) * 6, sy = shake * (Math.random() - 0.5) * 6;
+  $('#fArt').style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${(1 + 0.02 * env + 0.035 * kick).toFixed(4)})`;
+  $('#mArt').style.transform = `scale(${(1 + 0.05 * kick).toFixed(3)})`;
+  $('#fGlow').style.opacity = (0.06 + 0.12 * env + 0.28 * kick).toFixed(3);
+  $('#fFlash').style.opacity = Math.min(0.12, flash).toFixed(3);
+}
+audio.addEventListener('playing', pulseWake); audio.addEventListener('pause', pulseWake);
+document.addEventListener('visibilitychange', pulseWake);
+new MutationObserver(pulseWake).observe($('#full'), { attributes: true, attributeFilter: ['class'] });
 function applyMix() { try { if (navigator.audioSession) navigator.audioSession.type = localStorage.getItem('mix') === '1' ? 'ambient' : 'playback'; } catch {} }
 applyMix();
 audio.addEventListener('ended', () => {

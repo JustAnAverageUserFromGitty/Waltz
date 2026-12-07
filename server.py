@@ -841,6 +841,10 @@ def prune_cache():
     for p in list(files):
         if time.time() - p.stat().st_mtime > 2 * 86400:
             p.unlink(missing_ok=True); files.remove(p)
+    if PULSE.exists():   # beat pulses of songs not played for 3 months
+        for p in PULSE.glob("*.json"):
+            if time.time() - p.stat().st_atime > 90 * 86400 and time.time() - p.stat().st_mtime > 90 * 86400:
+                p.unlink(missing_ok=True)
     total, limit = sum(p.stat().st_size for p in files), CACHE_GB * 1024 ** 3
     for p in sorted(files, key=lambda p: p.stat().st_mtime):
         if total <= limit:
@@ -1119,6 +1123,104 @@ def keep_copy(vid, fmt):
             bg_downloads.discard(key)
             HEADS.pop(key, None)
     threading.Thread(target=run, daemon=True).start()
+
+
+# ======================= beat pulses =======================
+# The phone makes the artwork pulse and hit with the music. Working that out takes a few seconds
+# per song, so the PC does it once (from its copy of the song) and keeps the result.
+PULSE = DATA / "pulse"
+PULSE_FPS = 30
+pulse_jobs: set = set()
+pulse_pool = ThreadPoolExecutor(max_workers=1)
+
+
+def song_samples(path, sr):
+    """The song as mono floats at sample rate sr."""
+    import av
+    import numpy as np
+    out = []
+    with av.open(str(path)) as c:
+        rs = av.AudioResampler(format="flt", layout="mono", rate=sr)
+        for frame in c.decode(c.streams.audio[0]):
+            for f in rs.resample(frame):
+                out.append(f.to_ndarray().reshape(-1))
+        for f in rs.resample(None):
+            out.append(f.to_ndarray().reshape(-1))
+    return np.concatenate(out) if out else np.zeros(0, "float32")
+
+
+def pulse_data(path):
+    import numpy as np
+    sr, fps, n = 11025, PULSE_FPS, 1024
+    x = song_samples(path, sr).astype("float32")
+    hop = sr / fps
+    count = int((len(x) - n) / hop)
+    if count < fps:
+        return {"fps": fps, "e": [], "h": []}
+    window = np.hanning(n).astype("float32")
+    e, onset_low, onset_all, prev = np.zeros(count), np.zeros(count), np.zeros(count), None
+    for a in range(0, count, 2048):     # in blocks, to keep memory small
+        starts = (np.arange(a, min(count, a + 2048)) * hop).astype(int)
+        frames = x[starts[:, None] + np.arange(n)]
+        e[a:a + len(starts)] = np.sqrt((frames ** 2).mean(1))
+        mag = np.log1p(100 * np.abs(np.fft.rfft(frames * window, axis=1)))
+        before = np.vstack([prev if prev is not None else mag[:1], mag[:-1]])
+        flux = np.maximum(0, mag - before)
+        onset_low[a:a + len(starts)] = flux[:, 3:15].sum(1)       # ~30-160 Hz: kick drums, bass hits
+        onset_all[a:a + len(starts)] = flux.sum(1)
+        prev = mag[-1:]
+
+    def scaled(v):
+        top = np.percentile(v, 99) or 1
+        return np.clip(v / top, 0, 1.5)
+    db = 20 * np.log10(e + 1e-6)
+    lo, hi = np.percentile(db, 10), np.percentile(db, 99)
+    loud = np.clip((db - lo) / max(hi - lo, 1e-3), 0, 1)
+    onset = 0.6 * scaled(onset_low) + 0.4 * scaled(onset_all)
+    pad = np.pad(onset, 15, mode="edge")
+    local = np.median(np.lib.stride_tricks.sliding_window_view(pad, 31), axis=1)
+    hits, last = [], -99
+    for i in range(1, count - 1):
+        v = onset[i]
+        if v >= onset[i - 1] and v > onset[i + 1] and v > local[i] + 0.22 and v > 0.4 and i - last >= 4:
+            hits.append([i, int(min(v, 1.2) / 1.2 * 99)])
+            last = i
+    # lag: a frame is measured over its whole length, so its sound is centred a little later
+    return {"fps": fps, "lag": round(n / 2 / sr, 3), "e": [int(v * 99) for v in loud], "h": hits}
+
+
+def make_pulse(vid, path):
+    try:
+        d = pulse_data(path)
+        PULSE.mkdir(exist_ok=True)
+        tmp = PULSE / f"{vid}.tmp"
+        tmp.write_text(json.dumps(d, separators=(",", ":")))
+        os.replace(tmp, PULSE / f"{vid}.json")
+    except Exception as e:
+        log(f"beat pulses failed for {vid}: {e}")
+        PULSE.mkdir(exist_ok=True)
+        (PULSE / f"{vid}.json").write_text('{"fps":30,"e":[],"h":[]}')
+    finally:
+        pulse_jobs.discard(vid)
+
+
+@app.get("/api/pulse/<vid>")
+def pulse(vid):
+    if not ID_RE.match(vid):
+        abort(404)
+    done = PULSE / f"{vid}.json"
+    if done.exists():
+        r = make_response(done.read_bytes())
+        r.headers["Content-Type"] = "application/json"
+        r.headers["Cache-Control"] = "private, max-age=31536000"
+        return r
+    src = cached(vid, "webm") or cached(vid, "m4a")
+    if not src:
+        keep_copy(vid, "opus")          # the PC needs the whole song first
+    elif vid not in pulse_jobs:
+        pulse_jobs.add(vid)
+        pulse_pool.submit(make_pulse, vid, src)
+    return jsonify(wait=True), 202
 
 
 def parse_range(total):

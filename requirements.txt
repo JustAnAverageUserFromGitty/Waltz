@@ -4,3 +4,5 @@ yt-dlp[default]
 ytmusicapi
 pillow
 shazamio
+numpy
+av
