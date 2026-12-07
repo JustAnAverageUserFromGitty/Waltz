@@ -140,13 +140,14 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 #lyricsPane{flex:1;overflow-y:auto;margin:16px 0;display:none;scroll-behavior:smooth;-webkit-mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
 #full.ly #lyricsPane{display:block}#full.ly #fArt{display:none}#full.ly #fBg{opacity:.25}
 #notesPane{flex:1;margin:12px -24px 10px;display:none;position:relative;min-height:0}#full.nt #notesPane{display:block}#full.nt #fArt{display:none}
-#notesCv{position:absolute;inset:0;width:100%;height:100%}
+#sheetView{position:absolute;inset:56px 12px 0;overflow-y:auto;border-radius:10px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
+#sheetPage{position:relative;background:#fff;border-radius:10px;overflow:hidden}
+#sheetPage img{display:block;width:100%;height:auto}
+#sheetLine{position:absolute;width:3px;margin-left:-1px;background:#e0262b;border-radius:2px;box-shadow:0 0 6px #e0262b99;display:none;pointer-events:none}
+#sheetPageN{position:absolute;right:24px;top:6px;font-size:11px;color:var(--sub)}
 #fFrom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
-#notesMode{position:absolute;top:0;right:24px;display:flex;gap:2px;background:#0006;border:1px solid var(--line);border-radius:16px;padding:2px}
-#notesMode button{font:inherit;font-size:12px;font-weight:600;color:var(--sub);padding:4px 11px;border-radius:14px}
-#notesMode button.on{background:var(--ink);color:#1f1b16}
 #notesScore{position:absolute;top:0;left:24px;font:inherit;font-size:12px;font-weight:600;color:var(--ink);background:#0006;border:1px solid var(--line);border-radius:16px;padding:6px 12px}
-#notesSrc{position:absolute;top:36px;left:24px;font-size:11px;color:var(--sub)}
+#notesSrc{position:absolute;top:36px;left:24px;right:24px;font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #notesMsg{position:absolute;left:24px;right:24px;top:40%;text-align:center;color:var(--sub);font-size:14px;line-height:1.5}
 #lyricsPane .ln{font-size:24px;font-weight:700;line-height:1.3;margin:0 0 14px;color:#ffffff59;transition:color .25s}
 #lyricsPane .ln.on{color:#fff}#lyricsPane.plain .ln{color:#fff;font-size:20px}
@@ -312,7 +313,7 @@ button.offbadge{color:var(--gold2)}
     <div class="fhead">
       <button class="iconbtn" id="fClose" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></button>
       <span id="fFrom">NOW PLAYING</span>
-      <div style="display:flex"><button class="iconbtn" id="fNotes" style="color:var(--ink)" aria-label="Falling notes"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="1.5"/><path d="M9 11v6M15 11v6"/><rect x="6" y="3" width="3" height="5" rx="1" fill="currentColor"/><rect x="14" y="5" width="3" height="4" rx="1" fill="currentColor"/></svg></button>
+      <div style="display:flex"><button class="iconbtn" id="fNotes" style="color:var(--ink);display:none" aria-label="Sheet music"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="17.5" cy="16" r="2.5" fill="currentColor"/></svg></button>
       <button class="iconbtn" id="fLyrics" style="color:var(--ink)" aria-label="Lyrics"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h11M4 11h11M4 16h6"/><circle cx="17.5" cy="16.5" r="2.5"/><path d="M20 16.5V6l2-1"/></svg></button>
       <button class="iconbtn" id="fSleep" style="color:var(--ink);position:relative" aria-label="Sleep timer"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg><small id="fSleepT"></small></button>
       <button class="iconbtn" id="fQueue" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 5h14v2H3zm0 6h14v2H3zm0 6h9v2H3zm14-2 5 3-5 3z"/></svg></button></div>
@@ -320,10 +321,9 @@ button.offbadge{color:var(--gold2)}
     <div id="fArt" class="cov"></div>
     <div id="queuePane"></div>
     <div id="lyricsPane"></div>
-    <div id="notesPane"><canvas id="notesCv"></canvas><div id="notesMsg"></div>
-      <div id="notesMode"><button data-nm="keys">Keys</button><button data-nm="sheet">Sheet</button></div>
+    <div id="notesPane"><div id="sheetView"><div id="sheetPage"><img id="sheetImg" alt=""><div id="sheetLine"></div></div></div><div id="notesMsg"></div><div id="sheetPageN"></div>
       <button id="notesScore">Score…</button><div id="notesSrc"></div>
-      <input type="file" id="scoreFile" accept=".mid,.midi,.mscz,.mscx,.mxl,.musicxml,.xml,audio/midi,audio/x-midi" hidden></div>
+      <input type="file" id="scoreFile" accept=".pdf,application/pdf,.mscz,.mscx,.mxl,.musicxml,.xml" hidden></div>
     <div class="frow">
       <div class="meta"><div class="t" id="fTitle"></div><div class="a" id="fArtist"></div></div>
       <button class="iconbtn" id="fDl" aria-label="Download"></button>
@@ -1310,7 +1310,7 @@ if (+$('#vol').value < 100) { if (volNative) setVol(+$('#vol').value); else addE
    instrument) give an impact frame; hi-hats give a lighter shimmer. Nothing here touches the sound itself. */
 const beatsOn = () => (localStorage.getItem('beats') ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1')) === '1';
 const pulses = new Map();   // song id -> data, or 'wait'
-let pulseRun = false, kick = 0, flash = 0, shake = 0, tick = 0, tp = 0, lastTick = 0, ap = 0, np2 = 0, lastNT = -1, hp = 0, lastIdx = -1, lastT = 0, lastImpact = 0;
+let pulseRun = false, kick = 0, flash = 0, shake = 0, tick = 0, tp = 0, lastTick = 0, ap = 0, hp = 0, lastIdx = -1, lastT = 0, lastImpact = 0;
 async function getPulse(id) {
   if (pulses.has(id) || !canStream()) return;
   pulses.set(id, 'wait');
@@ -1344,7 +1344,7 @@ function pulseTick(now) {
       const find = list => { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m][0] < idx) lo = m + 1; else hi = m; } return lo; };
       hp = find(d.h); tp = find(d.t || []); ap = find(d.a || []);
     }
-    const nd = noteData.get(queue[qi]?.id), scored = !!nd && nd.classical !== false && !nd.error;   // classical: only its aggressive moments hit
+    const nd = noteData.get(queue[qi]?.id), scored = !!nd && nd.classical !== false;   // classical: no bass punches, only aggressive moments
     while (hp < d.h.length && d.h[hp][0] <= idx) {
       const [at, st] = d.h[hp++], s = st / 99;
       if (idx - at > 2 || scored) continue;          // too late to show
@@ -1354,17 +1354,8 @@ function pulseTick(now) {
     const acc = d.a || [];      // aggressive notes (forceful chords, slammed notes): an impact frame
     while (ap < acc.length && acc[ap][0] <= idx) {
       const [at, st] = acc[ap++], s = 0.6 + 0.4 * st / 99;
-      if (idx - at > 2 || scored) continue;
+      if (idx - at > 2) continue;
       if (now - lastImpact < 180) { flash = Math.max(flash, 0.22 * s); continue; }   // (together with a bass hit: one impact)
-      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, 1.2 * s); flash = Math.max(flash, 0.22 * s);
-    }
-    const na = noteData.get(queue[qi]?.id)?.acc || [], nt = audio.currentTime || 0;   // aggressive notes the note reader found
-    if (nt < lastNT || nt - lastNT > 1) { let lo = 0, hi = na.length; while (lo < hi) { const m = (lo + hi) >> 1; if (na[m][0] < nt) lo = m + 1; else hi = m; } np2 = lo; }
-    lastNT = nt;
-    while (np2 < na.length && na[np2][0] <= nt) {
-      const [at, s] = na[np2++];
-      if (nt - at > 0.07 || (env < 0.5 && !scored)) continue;      // (in a quiet passage it isn't aggressive)
-      if (now - lastImpact < 180) { flash = Math.max(flash, 0.22 * s); continue; }   // (already an impact: one is enough)
       lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, 1.2 * s); flash = Math.max(flash, 0.22 * s);
     }
     const ticks = d.t || [];   // hi-hats: a light shimmer, no shake
@@ -1384,207 +1375,58 @@ function pulseTick(now) {
 audio.addEventListener('playing', pulseWake); audio.addEventListener('pause', pulseWake);
 document.addEventListener('visibilitychange', pulseWake);
 new MutationObserver(pulseWake).observe($('#full'), { attributes: true, attributeFilter: ['class'] });
-/* ---- falling notes ----
-   The PC works out which notes are played (once per song); here they fall onto a keyboard. Keys
-   light up while their note sounds, each note lands with a small burst, and big beats shake it. */
-const noteData = new Map();   // song id -> { notes } | { wait, setup } | { error }
+/* ---- sheet music (classical) ----
+   For a classical piece, the PC gets its printed sheet music (from the free Mutopia library, or the
+   one you gave it), as page pictures with every bar's place and time. Here the page shows with a
+   red line moving through the bars; it scrolls along and turns the pages by itself. */
+const noteData = new Map();   // song id -> { pages, bars, ... } | { wait } | { classical: false } | { none } | { error }
+const sheetQuery = t => '?' + new URLSearchParams({ t: t?.title || '', a: t?.artist || '', al: t?.album || '', d: t?.duration || 0 });
 async function getNotes(id) {
   const had = noteData.get(id);
-  if (had && !had.wait && !had.partial || had?.busy) return;
-  noteData.set(id, had?.partial ? { ...had, busy: true } : { wait: true, busy: true });
-  // The PC sends the start of the song first (partial), then the rest as it reads it
-  for (let i = 0; i < 400 && queue[qi]?.id === id && (i === 0 || $('#full').classList.contains('nt') || beatsOn()); i++) {
+  if (had && !had.wait || had?.busy) return;
+  noteData.set(id, { wait: true, busy: true });
+  for (let i = 0; i < 90 && queue[qi]?.id === id && (i === 0 || $('#full').classList.contains('nt')); i++) {
     try {
-      const r = await api('/api/notes/' + id + notesQuery(queue[qi])), d = await r.json();
-      if (r.status === 200) {
-        const more = !!(d.partial || d.looking);      // the rest of the song, or its score, still to come
-        noteData.set(id, d.error ? { error: d.error } : { ...d, lo: lohi(d.notes), acc: noteAccents(d), partial: more && (d.partial || 1e9), busy: more });
-        sheetGroups.id = null; notesButton();
-        if (!more) { if (d.classical !== false) prepNext(); return; }
-      } else noteData.set(id, { wait: true, busy: true, setup: d.setup });
+      const r = await api('/api/sheet/' + id + sheetQuery(queue[qi])), d = await r.json();
+      if (r.status !== 202) { noteData.set(id, d); notesButton(); if (d.classical !== false) prepNext(); return; }
     } catch { if (!canStream()) break; }
-    await new Promise(r => setTimeout(r, i < 20 ? 1500 : 3000));
+    await new Promise(r => setTimeout(r, 2000));
   }
-  const now = noteData.get(id);
-  if (now?.partial) noteData.set(id, { ...now, busy: false }); else noteData.delete(id);
+  noteData.delete(id);
 }
-const notesQuery = t => '?' + new URLSearchParams({ v: 2, t: t?.title || '', a: t?.artist || '', al: t?.album || '' });
 function prepNext() {
-  // once this song's notes are done, ask the PC to start on the next song's notes (and score)
+  // ask the PC to get the next song's sheet music ready too
   const n = queue[qi + 1];
   if (n && canStream() && !noteData.has(n.id) && !prepNext.asked.has(n.id)) {
     prepNext.asked.add(n.id);
-    api('/api/notes/' + n.id + notesQuery(n)).catch(() => {});
-    if (beatsOn()) api('/api/pulse/' + n.id + '?v=4').catch(() => {});
+    api('/api/sheet/' + n.id + sheetQuery(n)).catch(() => {});
   }
 }
 prepNext.asked = new Set();
-/* A score for this song: a MIDI file (e.g. downloaded from MuseScore) sent to the PC, which lines
-   it up with the recording. Its notes then replace the ones the PC heard. */
+/* Your own sheet music for this song: a PDF (or a MuseScore file), in place of Mutopia's. */
 $('#notesScore').onclick = async () => {
   const t = queue[qi]; if (!t) return;
   if (!canStream()) return toast('Needs your PC');
-  const has = noteData.get(t.id)?.src === 'score';
-  sheetOpts(`<div class="hdr" style="display:block"><b>Score for ${esc(t.title)}</b><div class="muted" style="font-size:13px;margin-top:6px;line-height:1.45">Download the piece as a <b>MIDI</b> file (on MuseScore: Download → MIDI), then pick it here. Your PC lines it up with this recording, so you see the real notes, both hands and bar lines.</div></div>`, [
-    ['♪', has ? 'Use a different score file…' : 'Choose a score file…', () => $('#scoreFile').click()],
-    ...(has ? [['✕', 'Stop using the score', async () => { await api('/api/score/' + t.id, { method: 'DELETE' }); noteData.delete(t.id); sheetGroups.id = null; getNotes(t.id); toast('Back to the notes your PC heard'); }]] : []),
+  const d = noteData.get(t.id), mine = d?.pages && !d.by;
+  sheetOpts(`<div class="hdr" style="display:block"><b>Sheet music for ${esc(t.title)}</b><div class="muted" style="font-size:13px;margin-top:6px;line-height:1.45">${d?.by ? `Now showing the score from ${esc(d.by)}${d.title ? ': ' + esc(d.title) : ''}. ` : ''}To use a different one, pick its <b>PDF</b> (or a MuseScore file, if MuseScore is on your PC).</div></div>`, [
+    ['♪', 'Choose sheet music…', () => $('#scoreFile').click()],
+    ...(mine ? [['✕', 'Stop using mine', async () => { await api('/api/score/' + t.id, { method: 'DELETE' }); noteData.delete(t.id); getNotes(t.id); toast('Back to the Mutopia score'); }]] : []),
   ]);
 };
 $('#scoreFile').onchange = async e => {
   const f = e.target.files[0], t = queue[qi]; e.target.value = ''; if (!f || !t) return;
   try {
+    toast('Sending it to your PC…');
     const r = await api(`/api/score/${t.id}?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
     const d = await r.json();
     if (!r.ok) return toast(d.error || "Couldn't use that file");
-    toast(`Lining up ${d.notes} notes with the recording…`);
-    for (let i = 0; i < 100; i++) {
-      await new Promise(r => setTimeout(r, 3000));
-      const s = await (await api('/api/score/' + t.id)).json();
-      if (s.state === 'failed') return toast("Couldn't line the score up: " + (s.error || 'unknown problem'));
-      if (s.state === 'ready') {
-        noteData.delete(t.id); sheetGroups.id = null; getNotes(t.id);
-        return toast(s.match >= 0.6 ? 'Score lined up with the recording' : "Lined up, but the score doesn't match this recording well");
-      }
-    }
+    noteData.delete(t.id); getNotes(t.id); toast('Using your sheet music');
   } catch (err) { if (err.message !== 'login') toast("Couldn't send the file to your PC"); }
 };
-// Impact frames for classical music: only the aggressive moments. The PC works them out (hits):
-// chords the score marks ff or fff (never mf or softer) that are also played loud in the
-// recording; or, with no score, the loudest chords that jump out of what comes before them.
-// Bursts and big glows go with them.
-const loudNote = (d, t) => {
-  const h = d?.hits; if (!h) return d?.src !== 'score';
-  let lo = 0, hi = h.length; while (lo < hi) { const m = (lo + hi) >> 1; if (h[m][0] < t - 0.06) lo = m + 1; else hi = m; }
-  return lo < h.length && h[lo][0] <= t + 0.06;
-};
-function noteAccents(d) {
-  // Returns [time s, strength 0-1]
-  if (d.hits) return d.hits;
-  const ns = d.notes || [];
-  if (d.src === 'score') return [];
-  const chords = [];
-  for (const n of ns) { const c = chords[chords.length - 1]; if (c && n[0] - c.t < 0.05) { c.n++; c.v = Math.max(c.v, n[3]); } else chords.push({ t: n[0], n: 1, v: n[3] }); }
-  if (chords.length < 4) return [];
-  const vs = chords.map(c => c.v).sort((a, b) => a - b), usual = vs[Math.floor(vs.length * 0.5)], high = vs[Math.floor(vs.length * 0.75)];
-  const out = []; let last = -9;
-  for (const c of chords) {
-    const full = c.n >= 3 && c.v >= Math.max(78, high), slam = c.v >= Math.max(92, usual + 15);
-    if ((full || slam) && c.t - last > 0.15) { out.push([c.t, Math.min(1, (c.v / 99) * (0.7 + 0.1 * Math.min(c.n, 3)))]); last = c.t; }
-  }
-  return out;
-}
-function lohi(ns) {   // the keyboard: whole octaves around the notes used, at least two
-  if (!ns.length) return [48, 83];
-  let lo = Math.min(...ns.map(n => n[2])), hi = Math.max(...ns.map(n => n[2]));
-  lo -= lo % 12; hi += 11 - hi % 12;
-  while (hi - lo < 23) { lo = Math.max(21, lo - 12); if (hi - lo < 23) hi += 12; }
-  return [lo, hi];
-}
-const isBlack = p => [1, 3, 6, 8, 10].includes(p % 12);
-const notesMode = () => localStorage.getItem('notesMode') || 'keys';
-const paintMode = () => document.querySelectorAll('#notesMode button').forEach(b => b.classList.toggle('on', b.dataset.nm === notesMode()));
-$('#notesMode').onclick = e => { const b = e.target.closest('[data-nm]'); if (b) { localStorage.setItem('notesMode', b.dataset.nm); paintMode(); } };
-paintMode();
-/* Sheet view: the notes on a grand staff, scrolling sideways. Each note writes itself in as it's
-   played: a bright flash (bigger for loud chords) that settles to the ink colour. Notes still to
-   come are faint ghosts. The notes are where they're played in time (there are no bar lines or
-   note values: those would need the printed score). */
-const LETTER = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6], SHARP = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
-const LETTER_F = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6];      // spelled with flats (in flat keys)
-let flats = false;
-const diat = p => Math.floor(p / 12) * 7 + (flats ? LETTER_F : LETTER)[p % 12];   // steps on the staff (C4 = 35)
-let sheetGroups = { id: null, list: [] };
-function chordsOf(id, ns, hands) {   // notes starting together on the same staff make one chord (one stem)
-  if (sheetGroups.id === id) return sheetGroups.list;
-  const list = [], staffOf = n => hands && n[4] !== undefined ? (n[4] === 0 ? 1 : 0) : n[2] >= 60 ? 1 : 0;   // a score's own hands
-  for (const staff of [1, 0]) {   // 1 = treble (right hand), 0 = bass (left hand)
-    let cur = null;
-    for (const n of ns) {
-      if (staffOf(n) !== staff) continue;
-      if (cur && n[0] - cur.t < 0.045) cur.notes.push(n);
-      else { cur = { t: n[0], staff, notes: [n] }; list.push(cur); }
-    }
-  }
-  list.sort((a, b) => a.t - b.t);
-  for (const c of list) { c.loud = Math.max(...c.notes.map(n => n[3])) / 99; c.end = Math.max(...c.notes.map(n => n[0] + n[1])); }
-  sheetGroups = { id, list };
-  return list;
-}
-function drawSheet(g, W, H, d, now) {
-  const tNow = audio.currentTime || 0, css = getComputedStyle(document.documentElement);
-  const acc = css.getPropertyValue('--accent').trim() || '#c69b5a', ink = css.getPropertyValue('--ink').trim() || '#f3ead8';
-  // a slow, drifting nebula behind the music
-  const drift = now / 9000;
-  for (const [cx, cy, r, a] of [[0.25 + 0.08 * Math.sin(drift), 0.35, 0.7, 0.22], [0.75 + 0.06 * Math.cos(drift * 1.3), 0.65, 0.6, 0.16]]) {
-    const gr = g.createRadialGradient(cx * W, cy * H, 0, cx * W, cy * H, r * Math.max(W, H));
-    gr.addColorStop(0, acc); gr.addColorStop(1, 'transparent'); g.globalAlpha = a + 0.12 * kick; g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  }
-  g.globalAlpha = 1;
-  if (typeof shake === 'number' && shake > 0.05) g.translate((Math.random() - 0.5) * 3 * shake, (Math.random() - 0.5) * 3 * shake);
-  const gap = Math.max(6, Math.min(11, H / 24)), half = gap / 2;          // space between staff lines
-  const mid = H * 0.5, trebleBottom = mid - 2 * gap, bassTop = mid + 2 * gap;
-  const yOf = (dd, staff) => staff ? trebleBottom - (dd - 37) * half : bassTop - (dd - 33) * half;   // E4 = 37, A3 = 33
-  const px = Math.max(60, Math.min(110, W / 4.5)), playX = W * 0.3, xOf = t => playX + (t - tNow) * px;
-  // staves
-  g.strokeStyle = ink; g.globalAlpha = 0.55; g.lineWidth = 1;
-  for (let i = 0; i < 5; i++) for (const y of [trebleBottom - i * gap, bassTop + i * gap]) { g.beginPath(); g.moveTo(0, Math.round(y) + 0.5); g.lineTo(W, Math.round(y) + 0.5); g.stroke(); }
-  g.globalAlpha = 1;
-  flats = (d.key || 0) < 0;
-  const groups = chordsOf(queue[qi]?.id, d.notes, d.hands);
-  // bar lines (from a score)
-  g.strokeStyle = ink; g.globalAlpha = 0.5; g.lineWidth = 1.2;
-  for (const b of d.bars || []) { const x = xOf(b) - gap * 1.4; if (x < -5 || x > W + 5) continue; g.beginPath(); g.moveTo(x, trebleBottom - 4 * gap); g.lineTo(x, bassTop + 4 * gap); g.stroke(); }
-  g.globalAlpha = 1;
-  let a = 0, b = groups.length; while (a < b) { const m = (a + b) >> 1; if (groups[m].t < tNow - playX / px - 1) a = m + 1; else b = m; }
-  const hw = gap * 0.66, hh = gap * 0.46;
-  for (let i = a; i < groups.length; i++) {
-    const c = groups[i], x = xOf(c.t); if (x > W + 40) break;
-    const age = tNow - c.t;                           // < 0: still to come
-    let col = ink, alpha, glow = 0;
-    if (age < 0) alpha = 0.14;
-    else {
-      const k = Math.min(1, age / 0.7), big = loudNote(d, c.t);
-      alpha = 1 - 0.15 * k; glow = (1 - k) * (big ? 8 + 22 * c.loud : 5); col = big && k < 0.35 ? '#ffffff' : ink;
-    }
-    g.globalAlpha = alpha; g.fillStyle = col; g.strokeStyle = col;
-    if (glow) { g.shadowColor = acc; g.shadowBlur = glow; }
-    const ds = c.notes.map(n => diat(n[2])), top = Math.max(...ds), bot = Math.min(...ds);
-    const centre = c.staff ? 41 : 29, up = (top + bot) / 2 < centre;
-    // ledger lines
-    g.lineWidth = 1.2;
-    for (const dd of ds) {
-      const lines = [];
-      if (c.staff) { for (let l = 35; l >= dd; l -= 2) lines.push(l); for (let l = 47; l <= dd; l += 2) lines.push(l); }
-      else { for (let l = 35; l <= dd; l += 2) lines.push(l); for (let l = 23; l >= dd; l -= 2) lines.push(l); }
-      for (const l of lines) { const y = yOf(l, c.staff); g.beginPath(); g.moveTo(x - hw * 1.6, y); g.lineTo(x + hw * 1.6, y); g.stroke(); }
-    }
-    // note heads, sharps, and one stem per chord
-    let sharpN = 0;
-    for (const n of [...c.notes].sort((p, q) => q[2] - p[2])) {
-      const dd = diat(n[2]), y = yOf(dd, c.staff), shift = ds.includes(dd + 1) && dd % 2 ? hw * 1.9 : 0;   // seconds side by side
-      g.beginPath(); g.ellipse(x + shift, y, hw, hh, -0.35, 0, 2 * Math.PI); g.fill();
-      if (SHARP[n[2] % 12]) {   // sharps (or flats) close together in a chord step further left
-        g.font = `${gap * 1.5}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(flats ? '♭' : '♯', x - hw * (2.3 + 1.5 * (sharpN++ % 3)), y);
-      }
-    }
-    g.lineWidth = 1.4; g.beginPath();
-    if (up) { g.moveTo(x + hw * 0.92, yOf(bot, c.staff)); g.lineTo(x + hw * 0.92, yOf(top, c.staff) - gap * 3.4); }
-    else { g.moveTo(x - hw * 0.92, yOf(top, c.staff)); g.lineTo(x - hw * 0.92, yOf(bot, c.staff) + gap * 3.4); }
-    g.stroke(); g.shadowBlur = 0;
-  }
-  g.globalAlpha = 1;
-  // the brace and the line joining the two staves at the left
-  g.strokeStyle = ink; g.globalAlpha = 0.7; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(6.5, trebleBottom - 4 * gap); g.lineTo(6.5, bassTop + 4 * gap); g.stroke();
-  // where "now" is
-  const pg = g.createLinearGradient(playX - 30, 0, playX + 2, 0); pg.addColorStop(0, 'transparent'); pg.addColorStop(1, acc);
-  g.globalAlpha = 0.18; g.fillStyle = pg; g.fillRect(playX - 30, trebleBottom - 6 * gap, 32, 16 * gap); g.globalAlpha = 1;
-}
-let notesRun = false, bursts = [];
-// Falling notes are for classical music: the PC says which songs are classical (and finds their scores)
+let notesRun = false, sheetAt = { id: null, page: -1, top: -1 };
+// Sheet music is for classical music: the PC says which songs are classical
 function notesButton() {
-  const t = queue[qi], d = t && noteData.get(t.id), show = !!t && canStream() && d?.classical !== false;
+  const t = queue[qi], d = t && noteData.get(t.id), show = !!t && canStream() && !!d && d.classical !== false;   // (unknown yet: hidden)
   $('#fNotes').style.display = show ? '' : 'none';
   if (!show && $('#full').classList.contains('nt')) { $('#full').classList.remove('nt'); $('#fNotes').classList.remove('on'); }
   if (t && !d && canStream() && notesButton.asked !== t.id) { notesButton.asked = t.id; getNotes(t.id); }   // (once per song)
@@ -1592,7 +1434,7 @@ function notesButton() {
 $('#fNotes').onclick = () => {
   const f = $('#full'); f.classList.remove('q', 'ly'); $('#fLyrics').classList.remove('on'); f.classList.toggle('nt');
   $('#fNotes').classList.toggle('on', f.classList.contains('nt'));
-  notesWake();
+  sheetAt.top = -1; notesWake();
 };
 function notesWake() {
   if (!$('#full').classList.contains('nt') || !$('#full').classList.contains('open') || document.hidden) return;
@@ -1601,60 +1443,36 @@ function notesWake() {
 }
 document.addEventListener('visibilitychange', notesWake);
 audio.addEventListener('playing', notesWake);
-function notesTick(now) {
+audio.addEventListener('seeked', () => { sheetAt.top = -1; });
+function notesTick() {
   const f = $('#full');
   if (!f.classList.contains('nt') || !f.classList.contains('open') || document.hidden) { notesRun = false; return; }
   requestAnimationFrame(notesTick);
-  const cv = $('#notesCv'), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-  if (!W || !H) return;
-  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const t = queue[qi], d = t && noteData.get(t.id), msg = $('#notesMsg');
-  if (t && (!d || d.partial && !d.busy)) getNotes(t.id);
-  msg.textContent = !t ? '' : !d || d.wait ? (!canStream() ? 'Needs your PC to work out the notes' : d?.setup ? 'Getting the note reader ready on your PC (one time, a minute or two)…' : 'Working out the notes…')
-    : d.error ? d.error : d.partial && audio.currentTime > d.partial - 1 ? 'Reading this part of the song…'
-    : !d.notes.length ? (d.partial ? 'Reading the song…' : 'No notes found in this song') : '';
-  $('#notesSrc').textContent = d?.src === 'score' ? `${d.by ? 'Score from ' + d.by : 'From your score'} · ${Math.round((d.match || 0) * 100)}% match`
-    : d?.looking ? 'Notes your PC heard · looking for the score…' : d?.notes ? 'Notes your PC heard' : '';
-  if (!d?.notes?.length) return;
-  if (notesMode() === 'sheet') return drawSheet(g, W, H, d, now);
-  const css = getComputedStyle(document.documentElement), acc = css.getPropertyValue('--accent').trim() || '#c69b5a', acc2 = css.getPropertyValue('--gold2').trim() || '#e8c98a';
-  const [lo, hi] = d.lo, whites = []; for (let p = lo; p <= hi; p++) if (!isBlack(p)) whites.push(p);
-  const kh = Math.min(90, H * 0.2), fall = H - kh, ww = W / whites.length, bw = ww * 0.6, AHEAD = 2.6;
-  const keyX = p => { if (!isBlack(p)) return [whites.indexOf(p) * ww, ww]; return [(whites.indexOf(p - 1) + 1) * ww - bw / 2, bw]; };
-  const tNow = audio.currentTime || 0, y = at => fall * (1 - (at - tNow) / AHEAD);
-  // big beats shake everything a little
-  if (typeof shake === 'number' && shake > 0.05) g.translate((Math.random() - 0.5) * 4 * shake, (Math.random() - 0.5) * 4 * shake);
-  // guide lines at each C
-  g.fillStyle = '#ffffff0d'; for (const p of whites) if (p % 12 === 0) g.fillRect(keyX(p)[0], 0, 1, fall);
-  const ns = d.notes, on = new Map();
-  let i = 0, a = 0, b = ns.length; while (a < b) { const m = (a + b) >> 1; if (ns[m][0] < tNow - 8) a = m + 1; else b = m; } i = a;
-  for (; i < ns.length && ns[i][0] < tNow + AHEAD; i++) {
-    const [st, len, p, v] = ns[i]; if (p < lo || p > hi || st + len < tNow) continue;
-    const [x, w] = keyX(p), top = y(st + len), bot = Math.min(fall, y(st));
-    const hot = st <= tNow && tNow < st + len;
-    if (hot) on.set(p, v);
-    if (hot && tNow - st < 0.05 && loudNote(d, st) && !bursts.some(bb => bb.p === p && bb.st === st)) bursts.push({ p, st, x: x + w / 2, born: now, v: v / 99 });
-    g.globalAlpha = 0.45 + 0.55 * v / 99;
-    g.fillStyle = p >= 60 ? acc : acc2;
-    if (hot) { g.shadowColor = g.fillStyle; g.shadowBlur = 14; }
-    const r = Math.min(5, w / 3); g.beginPath(); g.roundRect ? g.roundRect(x + 1, top, w - 2, Math.max(4, bot - top), r) : g.rect(x + 1, top, w - 2, Math.max(4, bot - top)); g.fill();
-    g.shadowBlur = 0;
+  const t = queue[qi], d = t && noteData.get(t.id), ok = !!d?.bars?.length;
+  if (t && !d) getNotes(t.id);
+  $('#notesMsg').textContent = !t ? '' : !d || d.wait ? (canStream() ? 'Getting the sheet music…' : 'Needs your PC for the sheet music')
+    : d.error ? d.error : d.none ? "The free score library (Mutopia) doesn't have this piece. Tap Score… to use your own PDF." : '';
+  $('#notesSrc').textContent = ok ? (d.by ? `Score from ${d.by}${d.title ? ' · ' + d.title : ''}` : 'Your sheet music') : '';
+  $('#sheetView').style.visibility = ok ? 'visible' : 'hidden';
+  if (!ok) { $('#sheetPageN').textContent = ''; return; }
+  // the bar playing now, and how far into it
+  const now = audio.currentTime || 0, bars = d.bars;
+  let lo = 0, hi = bars.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t0 <= now) lo = m; else hi = m - 1; }
+  const b = bars[lo], k = Math.max(0, Math.min(1, (now - b.t0) / Math.max(0.01, b.t1 - b.t0)));
+  const img = $('#sheetImg');
+  if (sheetAt.id !== t.id || sheetAt.page !== b.page) {   // turn the page
+    sheetAt = { id: t.id, page: b.page, top: -1 };
+    img.src = `/api/sheet/${t.id}/p${b.page + 1}.png`;
+    $('#sheetPageN').textContent = `Page ${b.page + 1} of ${d.pages.length}`;
   }
-  g.globalAlpha = 1;
-  // the keyboard
-  for (const p of whites) { const [x] = keyX(p); g.fillStyle = on.has(p) ? (p >= 60 ? acc : acc2) : '#f3ead8'; g.fillRect(x + 0.5, fall, ww - 1, kh); }
-  for (let p = lo; p <= hi; p++) if (isBlack(p)) { const [x, w] = keyX(p); g.fillStyle = on.has(p) ? (p >= 60 ? acc : acc2) : '#1f1b16'; g.fillRect(x, fall, w, kh * 0.62); }
-  g.fillStyle = acc; g.globalAlpha = 0.8; g.fillRect(0, fall - 2, W, 2); g.globalAlpha = 1;
-  // landing bursts: a quick ring and a few sparks
-  bursts = bursts.filter(bb => now - bb.born < 450);
-  for (const bb of bursts) {
-    const k = (now - bb.born) / 450, rad = 6 + 26 * k * (0.6 + bb.v);
-    g.globalAlpha = (1 - k) * 0.8; g.strokeStyle = bb.p >= 60 ? acc : acc2; g.lineWidth = 2;
-    g.beginPath(); g.arc(bb.x, fall, rad, Math.PI, 2 * Math.PI); g.stroke();
-    for (let s = 0; s < 4; s++) { const an = Math.PI * (1.15 + s * 0.23); g.beginPath(); g.moveTo(bb.x + Math.cos(an) * rad, fall + Math.sin(an) * rad); g.lineTo(bb.x + Math.cos(an) * (rad + 6), fall + Math.sin(an) * (rad + 6)); g.stroke(); }
+  const scale = img.clientWidth / d.pages[b.page][0];
+  if (!scale) return;
+  const line = $('#sheetLine'), x = (b.x0 + (b.x1 - b.x0) * k) * scale, top = b.top * scale;
+  line.style.display = 'block'; line.style.left = x + 'px'; line.style.top = top + 'px'; line.style.height = (b.bottom - b.top) * scale + 'px';
+  if (Math.abs(sheetAt.top - top) > 2) {   // keep the line's row of music in view, a third of the way down
+    sheetAt.top = top;
+    const v = $('#sheetView'); v.scrollTo({ top: Math.max(0, top - v.clientHeight * 0.3) });
   }
-  g.globalAlpha = 1;
 }
 function applyMix() { try { if (navigator.audioSession) navigator.audioSession.type = localStorage.getItem('mix') === '1' ? 'ambient' : 'playback'; } catch {} }
 applyMix();

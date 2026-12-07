@@ -6,6 +6,7 @@ tools/mutopia_index.py); a piece's MIDI file is downloaded the first time it's n
 import io
 import json
 import math
+import os
 import re
 import unicodedata
 import urllib.request
@@ -156,6 +157,45 @@ def midis(piece, cache_dir, fetch=None):
     for name, b in files:
         (cache / f"{name}.mid").write_bytes(b)
     return files
+
+
+def pdf(piece, midi_name, cache_dir, fetch=None):
+    """The printed score (PDF) of the piece, or of the movement whose MIDI file is midi_name.
+    Mutopia keeps A4 and US-letter copies next to the MIDI: name-a4.pdf, or for a piece with
+    several files, name-a4-pdfs.zip. Downloaded once, then kept."""
+    cache = Path(cache_dir) / piece["p"]
+    keep = cache / f"{midi_name}.pdf"
+    if keep.exists():
+        return keep.read_bytes()
+    base = index()["source"] + piece["p"] + "/"
+    get = fetch or _get
+    if piece["m"].endswith(".zip"):
+        stem = piece["m"][:-len("-mids.zip")]
+        tries = [f"{stem}-a4-pdfs.zip", f"{stem}-let-pdfs.zip"]
+    else:
+        stem = piece["m"][:-len(".mid")]
+        tries = [f"{stem}-a4.pdf", f"{stem}-let.pdf", f"{stem}.pdf"]
+    data, last = None, None
+    for name in tries:
+        try:
+            data = get(base + name)
+            break
+        except Exception as e:
+            last = e
+    if data is None:
+        raise last or OSError("no PDF")
+    if data[:2] == b"PK":                                     # one PDF per movement: the matching one
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = [n for n in z.namelist() if n.lower().endswith(".pdf")]
+            if not names:
+                raise OSError("no PDF in the zip")
+            plain_ = lambda n: re.sub(r"[-_.](a4|let|letter)$", "", Path(n).stem.lower())
+            want = re.sub(r"[-_.](a4|let|letter)$", "", midi_name.lower())
+            common = lambda n: len(os.path.commonprefix([plain_(n), want])) + (100 if plain_(n) == want else 0)
+            data = z.read(max(names, key=common))
+    cache.mkdir(parents=True, exist_ok=True)
+    keep.write_bytes(data)
+    return data
 
 
 def _get(url):

@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import io
 import json
+import math
 import re
 import secrets
 import subprocess
@@ -846,10 +847,13 @@ def prune_cache():
     for p in list(files):
         if time.time() - p.stat().st_mtime > 2 * 86400:
             p.unlink(missing_ok=True); files.remove(p)
-    for folder in (PULSE, NOTES):   # beat pulses and notes of songs not played for 3 months
+    for folder in (PULSE, SHEETS):   # beat pulses and sheet music of songs not played for 3 months
         for p in folder.glob("*.json") if folder.exists() else []:
             if time.time() - p.stat().st_atime > 90 * 86400 and time.time() - p.stat().st_mtime > 90 * 86400:
                 p.unlink(missing_ok=True)
+                if folder == SHEETS:          # (and its page pictures)
+                    import shutil as sh
+                    sh.rmtree(SHEETS / p.stem, ignore_errors=True)
     total, limit = sum(p.stat().st_size for p in files), CACHE_GB * 1024 ** 3
     for p in sorted(files, key=lambda p: p.stat().st_mtime):
         if total <= limit:
@@ -1276,214 +1280,169 @@ def pulse(vid):
     return jsonify(wait=True), 202
 
 
-# ======================= falling notes =======================
-NOTES = DATA / "notes"
-note_jobs: set = set()
-notes_setup = {"state": ""}      # the faster engine: "", "installing", "done"
-note_pool = ThreadPoolExecutor(max_workers=1)   # its own queue: beats for the next song never wait behind notes
-
-
-def notes_ready():
-    """Notes can always be read: with onnxruntime if the PC has it (fast), or with plain numpy.
-    onnxruntime is installed in the background when missing, and tried again now and then."""
-    try:
-        import onnxruntime  # noqa: F401
-        return True
-    except ImportError:
-        pass
-    if notes_setup["state"] != "installing" and time.time() - notes_setup.get("tried", 0) > 6 * 3600:
-        notes_setup["state"], notes_setup["tried"] = "installing", time.time()
-
-        def install():
-            r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "onnxruntime"], capture_output=True)
-            notes_setup["state"] = "done"
-            if r.returncode:
-                log("note reader: using the built-in (slower) engine; onnxruntime didn't install on this "
-                    f"Python ({sys.version.split()[0]}): " + (r.stderr or b"").decode(errors="replace").strip()[-200:])
-            else:
-                log("note reader: faster engine installed (used after the next restart)")
-        threading.Thread(target=install, daemon=True).start()
-    return True
-
-
-def start_notes(vid, path):
-    if notes_ready() and not (NOTES / f"{vid}.json").exists() and vid not in note_jobs:
-        note_jobs.add(vid)
-        note_pool.submit(make_notes, vid, path)
-
-
-# Falling notes are for classical music only. The app says what each song is (title, artist,
-# album); a classical piece then gets its notes, and its real score when the free Mutopia library
-# has it (classical/). Other songs get no notes, so the PC does no work for them.
-song_meta: dict = {}         # vid -> (title, artist, album)
+# ======================= sheet music (classical) =======================
+# Classical pieces get their printed sheet music, with a line moving through it as the music plays.
+# The app says what the song is (title, artist, album); the PC finds the piece in the free Mutopia
+# library (classical/), downloads its score once (the PDF, and the MIDI file for the bar timings),
+# turns the pages into pictures and finds the bars on them (sheetpdf.py). Or you give it your own
+# sheet music (a PDF, or a MuseScore file).
+SHEETS = DATA / "sheets"
 MUTOPIA = DATA / "mutopia"   # the score files downloaded from it, kept
+sheet_pool = ThreadPoolExecutor(max_workers=1)
+sheet_jobs: dict = {}        # vid -> when the job started
+song_meta: dict = {}         # vid -> (title, artist, album, duration)
+SHEET_TYPES = (".pdf", ".mscz", ".mscx", ".mxl", ".musicxml", ".xml")
 
 
-def is_classical(vid):
-    import classical
-    meta = song_meta.get(vid)
-    return meta is None or classical.is_classical(*meta)
-
-
-def make_notes(vid, path):
-    NOTES.mkdir(exist_ok=True)
-    part = NOTES / f"{vid}.part"
-
-    def save(f, d):
-        tmp = NOTES / f"{vid}.tmp"
-        tmp.write_text(json.dumps(d, separators=(",", ":")))
-        os.replace(tmp, f)
+def music_span(vid, duration):
+    """Where the music starts and ends in the recording (seconds), from the beat data if the PC
+    has it, or else from a quick look at the song file. Falls back to the whole song."""
     try:
-        import align
-        import notes as nt
-        x = song_samples(path, nt.SR)
-        if len(x) > 25 * 60 * nt.SR:      # an hour of "the best of Chopin", say: too much to read
-            save(NOTES / f"{vid}.json", {"notes": [], "error": "This one's too long for falling notes (over 25 minutes)"})
-            return
-        # the start of the song is saved first, so the notes show while the rest is read
-        found = nt.transcribe(x, lambda ns, upto: save(part, {"notes": ns, "partial": upto}))
-        heard = {"notes": found, "hits": align.impacts(found, x, nt.SR, marked=False)}
-        look = vid in song_meta and not (SCORES / f"{vid}.json").exists() and not (SCORES / f"{vid}.auto").exists()
-        save(NOTES / f"{vid}.json", {**heard, "looking": True} if look else heard)
-        part.unlink(missing_ok=True)
-        if look:
-            try:
-                find_score(vid, x, nt.SR, found)
-            finally:
-                save(NOTES / f"{vid}.json", heard)
-    except Exception as e:
-        log(f"falling notes failed for {vid}: {e}")
-        (NOTES / f"{vid}.json").write_text('{"notes":[]}')
-    finally:
-        part.unlink(missing_ok=True)
-        note_jobs.discard(vid)
+        d = json.loads((PULSE / f"{vid}.json").read_text())
+        e = d.get("e") or []
+        if e:
+            on = [i for i, v in enumerate(e) if v >= 8]
+            if on:
+                return on[0] / d["fps"], (on[-1] + 1) / d["fps"]
+    except (OSError, ValueError):
+        pass
+    src = cached(vid, "webm") or cached(vid, "m4a")
+    if src:
+        try:
+            import numpy as np
+            x = song_samples(src, 4000)
+            m = len(x) // 400
+            if m > 10:
+                db = 20 * np.log10(np.sqrt((x[:m * 400].reshape(m, 400) ** 2).mean(1)) + 1e-6)
+                on = np.where(db > db.max() - 35)[0]
+                return on[0] / 10, (on[-1] + 1) / 10
+        except Exception:
+            pass
+    return 0.0, float(duration or 0)
 
 
-def find_score(vid, x, sr, heard):
-    """Looks for this piece in the Mutopia library; the best fitting score that really matches
-    the recording becomes the song's score, as if you had picked it yourself."""
-    import align
+def mutopia_score(title, artist, album, duration):
+    """The best fitting piece on Mutopia: (its PDF, its MIDI, info), or None."""
     import classical
     import midi
-    title, artist, album = song_meta[vid]
-    best, reached, tried = None, False, 0
-    for _, piece in classical.find(title, artist, album):
+    best = None
+    for pts, piece in classical.find(title, artist, album, most=3):
         try:
             files = classical.midis(piece, MUTOPIA)
-            reached = True
         except Exception as e:
             log(f"couldn't get the score {piece['p']} from Mutopia: {e}")
             continue
-        for name, raw in files[:6]:                      # (a piece may have a file per movement)
-            if tried >= 8:
-                break
+        for name, data in files[:8]:          # (movements in separate files: the one closest in length)
             try:
-                score = midi.read(raw)
+                sc = midi.read(data)
             except Exception:
                 continue
-            tried += 1
-            out = align.align(score, x, sr, heard)
-            if not best or out["match"] > best[0]["match"]:
-                best = (out, piece, name)
-    if not reached and classical.find(title, artist, album):
-        return                                            # (offline: try again another time)
-    found = best and best[0]["match"] >= 0.6              # a wrong piece matches ~0.3, the right one ~0.9
-    SCORES.mkdir(exist_ok=True)
-    if found and not (SCORES / f"{vid}.json").exists():  # (unless you picked one meanwhile)
-        out, piece, name = best
-        out.update(src="score", by="Mutopia", title=piece["t"], composer=piece["n"],
-                   link=classical.index()["source"] + piece["p"] + "/")
-        tmp = SCORES / f"{vid}.tmp"
-        tmp.write_text(json.dumps(out, separators=(",", ":")))
-        os.replace(tmp, SCORES / f"{vid}.json")
-        log(f"score from Mutopia for {title}: {piece['p']} {name} (match {out['match']:.0%})")
-    (SCORES / f"{vid}.auto").write_text(json.dumps({"found": piece["p"] if found else None,
-                                                     "match": best[0]["match"] if best else None}))
+            end = max(n[0] + n[1] for n in sc["notes"])
+            rank = pts - 4 * abs(math.log(max(end, 1) / max(float(duration or end), 1)))
+            if not best or rank > best[0]:
+                best = (rank, sc, piece, name)
+    if not best:
+        return None
+    _, sc, piece, name = best
+    pdf = classical.pdf(piece, name, MUTOPIA)
+    return pdf, sc, {"by": "Mutopia", "title": piece["t"], "composer": piece["n"],
+                     "link": classical.index()["source"] + piece["p"] + "/"}
 
 
-def look_up_score(vid, path):
-    """For a song whose notes were read before (or when Mutopia couldn't be reached then)."""
+def build_sheet(vid):
+    """Makes data/sheets/<vid>.json and the page pictures in data/sheets/<vid>/."""
+    import shutil as sh
+    import sheetpdf
+    title, artist, album, duration = song_meta.get(vid, ("", "", "", 0))
+    folder = SHEETS / vid
     try:
-        import align
-        import notes as nt
-        done = NOTES / f"{vid}.json"
-        heard = json.loads(done.read_text())
-        if not heard.get("notes"):
-            return
-        x = song_samples(path, nt.SR)
-        if "hits" not in heard:
-            heard["hits"] = align.impacts(heard.get("notes") or [], x, nt.SR, marked=False)
-        heard.pop("looking", None)
-        try:
-            find_score(vid, x, nt.SR, heard.get("notes") or [])
-        finally:
-            tmp = NOTES / f"{vid}.tmp"
-            tmp.write_text(json.dumps(heard, separators=(",", ":")))
-            os.replace(tmp, done)
+        mine = SHEETS / f"{vid}.pdf"
+        if mine.exists():
+            pdf, sc, info = mine.read_bytes(), None, {"by": None}
+            mid = SHEETS / f"{vid}.mid"                     # (from MuseScore: the bar timings)
+            if mid.exists():
+                import midi
+                sc = midi.read(mid.read_bytes())
+        else:
+            found = mutopia_score(title, artist, album, duration)
+            if not found:
+                out = {"none": True}
+                (SHEETS / f"{vid}.json").write_text(json.dumps(out))
+                return
+            pdf, sc, info = found
+        sh.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        pages = sheetpdf.render(pdf, folder)
+        bars = sheetpdf.layout(pages)
+        if not bars:
+            raise ValueError("no bars found on the pages")
+        start, stop = music_span(vid, duration)
+        end = max(n[0] + n[1] for n in sc["notes"]) if sc else 0
+        sheetpdf.timing(bars, sc["bars"] if sc else None, start, stop, end)
+        out = {"pages": [[w, h] for w, h, _ in pages], "bars": bars, **info}
+        tmp = SHEETS / f"{vid}.tmp"
+        tmp.write_text(json.dumps(out, separators=(",", ":")))
+        os.replace(tmp, SHEETS / f"{vid}.json")
+        log(f"sheet music for {title or vid}: {len(pages)} pages, {len(bars)} bars")
+    except ImportError:
+        (SHEETS / f"{vid}.json").write_text(json.dumps({"error": "The PC is still installing what it needs for sheet music. Try again in a minute."}))
     except Exception as e:
-        log(f"score lookup failed for {vid}: {e}")
+        log(f"sheet music for {vid} failed: {e}")
+        (SHEETS / f"{vid}.json").write_text(json.dumps({"error": "Couldn't get the sheet music for this one"}))
     finally:
-        note_jobs.discard(vid)
-        score_looked[vid] = time.time()
+        sheet_jobs.pop(vid, None)
 
 
-score_looked: dict = {}      # vid -> when its score was last looked for (when it found nothing to keep)
+def start_sheet(vid):
+    if vid in sheet_jobs and time.time() - sheet_jobs[vid] < 300:
+        return
+    sheet_jobs[vid] = time.time()
+    SHEETS.mkdir(exist_ok=True)
+    sheet_pool.submit(build_sheet, vid)
 
 
-@app.get("/api/notes/<vid>")
-def song_notes(vid):
+@app.get("/api/sheet/<vid>")
+def song_sheet(vid):
     if not ID_RE.match(vid):
         abort(404)
+    import classical
     if request.args.get("t"):
-        song_meta[vid] = (request.args.get("t", "")[:300], request.args.get("a", "")[:300], request.args.get("al", "")[:300])
-    done = NOTES / f"{vid}.json"
-    if (vid in song_meta and done.exists() and not (SCORES / f"{vid}.json").exists() and not (SCORES / f"{vid}.auto").exists()
-            and vid not in note_jobs and time.time() - score_looked.get(vid, 0) > 3600 and is_classical(vid)):
-        src = cached(vid, "webm") or cached(vid, "m4a")
-        if src:                                  # read before: look for its score now
-            note_jobs.add(vid)
-            note_pool.submit(look_up_score, vid, src)
-    if vid in note_jobs and done.exists() and not (SCORES / f"{vid}.json").exists():
+        try:
+            dur = float(request.args.get("d") or 0)
+        except ValueError:
+            dur = 0
+        song_meta[vid] = (request.args.get("t", "")[:300], request.args.get("a", "")[:300],
+                          request.args.get("al", "")[:300], dur)
+    done, mine = SHEETS / f"{vid}.json", SHEETS / f"{vid}.pdf"
+    if not mine.exists() and vid in song_meta and not classical.is_classical(*song_meta[vid][:3]):
+        return jsonify(classical=False)
+    if done.exists() and vid not in sheet_jobs:
         d = json.loads(done.read_text())
-        d["looking"] = True
-        r = jsonify(d)
-        r.headers["Cache-Control"] = "no-store"
-        return r
-    for f in (SCORES / f"{vid}.json", done):     # a score (yours, or found) wins over the notes it heard
-        if f.exists():
-            r = make_response(f.read_bytes())
-            r.headers["Content-Type"] = "application/json"
+        # pieces it couldn't find, or couldn't get: look again after a day (an hour for errors)
+        if not (d.get("none") or d.get("error")) or time.time() - done.stat().st_mtime < (3600 if d.get("error") else 86400):
+            r = jsonify(d)
             r.headers["Cache-Control"] = "no-cache"
             return r
-    if not is_classical(vid):
-        return jsonify(notes=[], classical=False)
-    notes_ready()
-    src = cached(vid, "webm") or cached(vid, "m4a")
-    if not src:
-        keep_copy(vid, "opus")
-    else:
-        start_notes(vid, src)
-        part = NOTES / f"{vid}.part"
-        try:
-            r = make_response(part.read_bytes())       # the start of the song, while the rest is read
-            r.headers["Content-Type"] = "application/json"
-            r.headers["Cache-Control"] = "no-store"
-            return r
-        except OSError:
-            pass
+    if vid not in song_meta and not mine.exists():
+        return jsonify(error="Update the app to see sheet music"), 400
+    start_sheet(vid)
     return jsonify(wait=True), 202
 
 
-# ======================= scores =======================
-# A score file you have (a MIDI from MuseScore, say) for a song: lined up with the recording, its
-# notes replace the ones the PC heard, and bring bar lines and the two hands.
-SCORES = DATA / "scores"
-score_state: dict = {}          # vid -> {"state": "working" | "failed", "error": ...}
-SCORE_TYPES = (".mid", ".midi", ".mscz", ".mscx", ".mxl", ".musicxml", ".xml")
+@app.get("/api/sheet/<vid>/p<int:n>.png")
+def sheet_page(vid, n):
+    if not ID_RE.match(vid):
+        abort(404)
+    f = SHEETS / vid / f"p{n}.png"
+    if not f.exists():
+        abort(404)
+    r = send_file(f, mimetype="image/png")
+    r.headers["Cache-Control"] = "private, max-age=86400"
+    return r
 
 
 def find_musescore():
-    """MuseScore on this PC, if it's installed (it converts its own files and MusicXML to MIDI)."""
+    """MuseScore on this PC, if it's installed (it turns its own files and MusicXML into a PDF)."""
     import shutil as sh
     for name in ("MuseScore4", "MuseScore3", "mscore", "musescore"):
         if sh.which(name):
@@ -1496,86 +1455,57 @@ def find_musescore():
     return None
 
 
-def score_midi(data, ext):
-    """The uploaded file as MIDI bytes."""
-    if ext in (".mid", ".midi"):
-        return data
+def musescore_convert(data, ext):
+    """A MuseScore or MusicXML file -> (PDF, MIDI) with MuseScore on this PC."""
     exe = find_musescore()
     if not exe:
-        raise ValueError("For this kind of file, install MuseScore on the PC (or download the MIDI version)")
+        raise ValueError("For this kind of file, install MuseScore on the PC (or download the PDF version)")
     import tempfile
     with tempfile.TemporaryDirectory() as d:
-        src, out = Path(d) / ("score" + ext), Path(d) / "score.mid"
+        src = Path(d) / ("score" + ext)
         src.write_bytes(data)
-        subprocess.run([exe, "-o", str(out), str(src)], capture_output=True, timeout=120)
-        if not out.exists():
+        out = {}
+        for kind in ("pdf", "mid"):
+            dst = Path(d) / f"score.{kind}"
+            subprocess.run([exe, "-o", str(dst), str(src)], capture_output=True, timeout=180)
+            out[kind] = dst.read_bytes() if dst.exists() else None
+        if not out["pdf"]:
             raise ValueError("MuseScore couldn't convert that file")
-        return out.read_bytes()
+        return out["pdf"], out["mid"]
 
 
-def make_score(vid, score):
-    try:
-        import align
-        import notes as nt
-        src = None
-        for _ in range(60):                     # the PC may still be getting the song
-            src = cached(vid, "webm") or cached(vid, "m4a")
-            if src:
-                break
-            keep_copy(vid, "opus"); time.sleep(3)
-        if not src:
-            raise RuntimeError("couldn't get the song")
-        x = song_samples(src, nt.SR)
-        heard_file = NOTES / f"{vid}.json"
-        if heard_file.exists():
-            heard = json.loads(heard_file.read_text()).get("notes") or []
-        else:
-            heard = nt.transcribe(x)
-            NOTES.mkdir(exist_ok=True); heard_file.write_text(json.dumps({"notes": heard}, separators=(",", ":")))
-        out = align.align(score, x, nt.SR, heard)
-        out["src"] = "score"
-        SCORES.mkdir(exist_ok=True)
-        (SCORES / f"{vid}.json").write_text(json.dumps(out, separators=(",", ":")))
-        score_state.pop(vid, None)
-        log(f"score lined up for {vid} (match {out['match']:.0%})")
-    except Exception as e:
-        score_state[vid] = {"state": "failed", "error": str(e)}
-        log(f"score for {vid} failed: {e}")
-
-
-@app.route("/api/score/<vid>", methods=["GET", "POST", "DELETE"])
+@app.route("/api/score/<vid>", methods=["POST", "DELETE"])
 def song_score(vid):
+    """Your own sheet music for a song (a PDF, or a MuseScore file), in place of Mutopia's."""
     if not ID_RE.match(vid):
         abort(404)
-    done = SCORES / f"{vid}.json"
+    files = [SHEETS / f"{vid}.{k}" for k in ("json", "pdf", "mid")]
     if request.method == "DELETE":
-        done.unlink(missing_ok=True); (SCORES / f"{vid}.mid").unlink(missing_ok=True)
+        for f in files:
+            f.unlink(missing_ok=True)
         return jsonify(ok=True)
-    if request.method == "POST":
-        name = (request.args.get("name") or "score.mid").lower()
-        ext = os.path.splitext(name)[1]
-        data = request.get_data(cache=False)
-        if ext not in SCORE_TYPES:
-            return jsonify(error="Pick a MIDI file (.mid), or a MuseScore or MusicXML file"), 400
-        if not data or len(data) > 5 * 1024 * 1024:
-            return jsonify(error="That file is empty or too big"), 400
-        try:
-            import midi
-            raw = score_midi(data, ext)
-            score = midi.read(raw)
-        except Exception as e:
-            return jsonify(error=str(e) if isinstance(e, ValueError) else "That file couldn't be read"), 400
-        SCORES.mkdir(exist_ok=True)
-        (SCORES / f"{vid}.mid").write_bytes(raw)
-        done.unlink(missing_ok=True)
-        score_state[vid] = {"state": "working"}
-        note_pool.submit(make_score, vid, score)
-        return jsonify(state="working", notes=len(score["notes"])), 202
-    if vid in score_state:
-        return jsonify(**score_state[vid])
-    if done.exists():
-        return jsonify(state="ready", match=json.loads(done.read_text()).get("match"))
-    return jsonify(state="none")
+    name = (request.args.get("name") or "score.pdf").lower()
+    ext = os.path.splitext(name)[1]
+    data = request.get_data(cache=False)
+    if ext not in SHEET_TYPES:
+        return jsonify(error="Pick the sheet music as a PDF (or a MuseScore file)"), 400
+    if not data or len(data) > 30 * 1024 * 1024:
+        return jsonify(error="That file is empty or too big"), 400
+    try:
+        pdf, mid = (data, None) if ext == ".pdf" else musescore_convert(data, ext)
+        if not pdf.startswith(b"%PDF"):
+            raise ValueError("That isn't a PDF file")
+    except Exception as e:
+        return jsonify(error=str(e) if isinstance(e, ValueError) else "That file couldn't be read"), 400
+    SHEETS.mkdir(exist_ok=True)
+    for f in files:
+        f.unlink(missing_ok=True)
+    (SHEETS / f"{vid}.pdf").write_bytes(pdf)
+    if mid:
+        (SHEETS / f"{vid}.mid").write_bytes(mid)
+    sheet_jobs.pop(vid, None)
+    start_sheet(vid)
+    return jsonify(ok=True), 202
 
 
 def parse_range(total):

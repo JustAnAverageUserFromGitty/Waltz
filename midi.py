@@ -1,7 +1,7 @@
 """Reads a MIDI file (for example one downloaded from MuseScore) into notes, bar lines and key.
 
 No extra packages: MIDI is a simple format. Times come out in seconds of the score's own tempo;
-align.py then moves them onto the recording."""
+server.py then spreads them over the recording."""
 import struct
 
 

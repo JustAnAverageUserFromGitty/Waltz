@@ -58,37 +58,29 @@ Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and
 ## What's this song?
 On the Search page, tap **Listen** and hold your phone near music that's playing. In about 5 to 10 seconds Waltz tells you what it is, and you can play it, add it to a playlist or download it. The sound only goes to your PC, which asks Shazam's song recognition (through the free, unofficial `shazamio` library) what it is. Nothing is recorded or kept.
 
-## Beat effects and falling notes
+## Beat effects and sheet music
 
 In the full player the artwork pulses and hits with the music (turn it off in Settings under
 **Beat effects**).
 
-For **classical music**, the keyboard button at the top of the player shows the piece's notes falling
-onto a piano, or as sheet music. Other songs don't have the button. A song counts as classical when
-its title, artist or album names a classical composer, or a catalogue number such as BWV 846,
-K. 545 or Op. 27 No. 2.
+For **classical music**, the note button at the top of the player shows the piece's printed sheet
+music, with a red line moving through it as it plays; it scrolls along and turns the pages by
+itself. Other songs don't have the button. A song counts as classical when its title, artist or
+album names a classical composer, or a catalogue number such as BWV 846, K. 545 or Op. 27 No. 2.
 
-As soon as a classical piece plays, your PC:
+As soon as a classical piece plays, your PC looks it up in the
+[Mutopia Project](https://www.mutopiaproject.org), a free library of public-domain and Creative
+Commons sheet music (its catalogue is in `classical/`), and downloads the score once: the PDF to show,
+and the MIDI file for how long each bar lasts. It finds the bars on the pages (`sheetpdf.py`) and
+spreads the score over the music in the recording. Performers speed up and slow down, so the line
+can be a little ahead or behind in places. The PC gets the next song in your queue ready ahead of time.
 
-1. reads the notes from the recording (Spotify's Basic Pitch model, Apache-2.0, see `models/`), the
-   start of the piece first;
-2. looks the piece up in the [Mutopia Project](https://www.mutopiaproject.org), a free library of
-   public-domain and Creative Commons sheet music (its catalogue is in `classical/`), downloads the
-   score once and lines it up with the recording, following the performer's speeding up and slowing
-   down. A score that doesn't really match the recording is not used.
+### Use your own sheet music
 
-The label above the notes says which you see: **Score from Mutopia**, **From your score**, or **Notes
-your PC heard**. The PC also works on the next song in your queue ahead of time.
-
-In classical pieces, impact frames come only on the aggressive moments: chords the score marks
-**ff** or **fff** (never mf or softer) that are also played loud in the recording. Without a
-score's loudness marks, the loudest chords that jump out of what comes before them count instead.
-
-### Use your own score
-
-If Mutopia doesn't have the piece (or you'd like a different edition), download its score as a
-**MIDI** file, for example from MuseScore (Download → MIDI), open the notes screen, tap **Score…**
-and pick the file. If MuseScore is installed on the PC, its own files and MusicXML work too.
+If Mutopia doesn't have the piece, or you'd like a different edition, tap **Score…** and pick its
+**PDF** (for example from MuseScore). MuseScore files and MusicXML work too if MuseScore is installed
+on the PC (it then also gives the bar timings). With a PDF alone, the bars are spread evenly over
+the music.
 
 To refresh the Mutopia catalogue: `python tools/mutopia_index.py path/to/MutopiaProject` (a checkout
 of github.com/MutopiaProject/MutopiaProject).
