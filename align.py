@@ -45,17 +45,17 @@ def _norm(c):
 def warp(score, audio):
     """Best path from the score's frames to the recording's. The recording may have silence or
     applause at either end. Returns (frame map: score frame -> recording frame, match 0-1)."""
-    S, A = _norm(score), _norm(audio)
+    S, A = _norm(score).astype(np.float32), _norm(audio).astype(np.float32)
     cost = 1 - S @ A.T                                            # (score frames, audio frames)
     n, m = cost.shape
-    inf = 1e18
-    D = np.full((n, m), inf)
+    inf = np.float32(1e18)
+    D = np.full((n, m), inf, np.float32)
     back = np.zeros((n, m), np.int8)
     D[0] = cost[0]                                                 # may start anywhere in the recording
     if n > 1:
         D[1, 1:] = cost[1, 1:] + D[0, :-1]
     for i in range(1, n):
-        opts = np.full((3, m), inf)
+        opts = np.full((3, m), inf, np.float32)
         opts[0, 1:] = D[i - 1, :-1]                                # one step in both
         opts[1, 2:] = D[i - 1, :-2]                                # the recording goes faster
         if i > 1:
@@ -78,6 +78,48 @@ def warp(score, audio):
     return frame_map, match
 
 
+def warp_near(score, audio, guide, width):
+    """The same as warp, at full detail but only within `width` frames of a rough path
+    (guide: score frame -> recording frame), so a long piece needs little memory."""
+    S, A = _norm(score).astype(np.float32), _norm(audio).astype(np.float32)
+    n, m = len(S), len(A)
+    B = min(m, 2 * width + 1)
+    starts = np.clip(np.round(guide).astype(int) - width, 0, m - B)
+    inf = np.float32(1e18)
+    D = np.full((n, B), inf, np.float32)
+    back = np.zeros((n, B), np.int8)
+    cols = np.arange(B)
+
+    def prev(i, absolute):           # D[i] at these recording frames (inf outside its band)
+        k = absolute - starts[i]
+        ok = (k >= 0) & (k < B)
+        out = np.full(len(absolute), inf, np.float32)
+        out[ok] = D[i, k[ok]]
+        return out
+    D[0] = 1 - A[starts[0]:starts[0] + B] @ S[0]
+    for i in range(1, n):
+        a = starts[i] + cols
+        c = 1 - A[starts[i]:starts[i] + B] @ S[i]
+        opts = np.stack([prev(i - 1, a - 1), prev(i - 1, a - 2), prev(i - 2, a - 1) if i > 1 else np.full(B, inf, np.float32)])
+        best = opts.argmin(0)
+        D[i] = c + opts[best, cols]
+        back[i] = best
+    j = starts[-1] + int(np.argmin(D[-1]))
+    path, i, total = [], n - 1, 0.0
+    while i >= 0:
+        path.append((i, j))
+        total += 1 - float(A[j] @ S[i])
+        if i == 0:
+            break
+        step = back[i, j - starts[i]]
+        i, j = (i - 1, j - 1) if step == 0 else (i - 1, j - 2) if step == 1 else (i - 2, j - 1)
+        if j < 0:
+            break
+    path.reverse()
+    si, aj = np.array(path).T
+    return np.interp(np.arange(n), si, aj), 1 - total / len(path)
+
+
 def align(score, x, sr, heard=None):
     """score: midi.read() result. x: the recording (mono floats at sr). heard: notes the PC read
     from the recording (optional). Returns the score's notes and bar lines in recording time."""
@@ -95,7 +137,15 @@ def align(score, x, sr, heard=None):
     first, last = (on[0], on[-1]) if len(on) else (0, len(ac) - 1)
     k = max(0.2, min(5.0, (last - first) / FPS / end))
     notes = [[st * k, ln * k, *rest] for st, ln, *rest in score["notes"]]
-    frame_map, match = warp(score_chroma(notes, end * k), ac)
+    sc = score_chroma(notes, end * k)
+    # A long piece is matched in coarser steps, so it never needs much memory (a 10-minute piece
+    # at full detail would take gigabytes); the notes are then put exactly on what the PC heard.
+    step = max(1, int(np.ceil(np.sqrt(len(sc) * len(ac) / 6e6))))
+    pool = lambda c: c[:len(c) // step * step].reshape(-1, step, c.shape[1]).sum(1) if step > 1 else c
+    frame_map, match = warp(pool(sc), pool(ac))
+    if step > 1:   # then the exact path, near the rough one
+        rough = np.interp(np.arange(len(sc)) / step, np.arange(len(frame_map)), frame_map) * step + (step - 1) / 2
+        frame_map, match = warp_near(sc, ac, rough, 3 * step + 10)
     to_rec = lambda t: float(np.interp(t * k * FPS, np.arange(len(frame_map)), frame_map)) / FPS
     by_pitch = {}
     for h in heard or []:

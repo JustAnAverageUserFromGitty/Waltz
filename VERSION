@@ -1,2 +1,2 @@
-2.14
-Classical only: finds the real score (Mutopia) by itself; impacts only on ff/fff
+2.15
+Fix: long classical pieces could overload the PC and make songs skip

@@ -3,12 +3,16 @@
 The iPhone app only asks for songs. This PC does the work: searches
 YouTube Music, downloads with yt-dlp, and sends the finished files back.
 """
+import os
+# The number crunching (notes, scores, beats) may use 2 of the PC's cores, not all of them, so
+# streaming to your phone always has room. (Set before numpy is first loaded.)
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "2")
 import getpass
 import hashlib
 import hmac
 import io
 import json
-import os
 import re
 import secrets
 import subprocess
@@ -1333,6 +1337,9 @@ def make_notes(vid, path):
         import align
         import notes as nt
         x = song_samples(path, nt.SR)
+        if len(x) > 25 * 60 * nt.SR:      # an hour of "the best of Chopin", say: too much to read
+            save(NOTES / f"{vid}.json", {"notes": [], "error": "This one's too long for falling notes (over 25 minutes)"})
+            return
         # the start of the song is saved first, so the notes show while the rest is read
         found = nt.transcribe(x, lambda ns, upto: save(part, {"notes": ns, "partial": upto}))
         heard = {"notes": found, "hits": align.impacts(found, x, nt.SR, marked=False)}
@@ -1401,6 +1408,8 @@ def look_up_score(vid, path):
         import notes as nt
         done = NOTES / f"{vid}.json"
         heard = json.loads(done.read_text())
+        if not heard.get("notes"):
+            return
         x = song_samples(path, nt.SR)
         if "hits" not in heard:
             heard["hits"] = align.impacts(heard.get("notes") or [], x, nt.SR, marked=False)
