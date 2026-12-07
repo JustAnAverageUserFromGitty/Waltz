@@ -124,7 +124,8 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 #seek{width:100%;margin:18px 0 4px;accent-color:#fff;height:4px}
 .times{display:flex;justify-content:space-between;font-size:11px;color:#ccc}
 .ctrls{display:flex;align-items:center;justify-content:space-between;margin-top:14px}
-.devrow{display:flex;justify-content:center;margin-top:14px}
+.devrow{display:flex;justify-content:center;margin-top:6px}
+.volrow{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--ink);opacity:.75}.volrow input{flex:1;accent-color:var(--accent);height:4px}
 #fDev{display:flex;align-items:center;gap:8px;color:var(--ink);opacity:.8;font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:20px}
 #fDev.on{color:var(--accent);opacity:1}
 .ctrls .play{width:66px;height:66px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center}
@@ -321,6 +322,9 @@ button.offbadge{color:var(--gold2)}
       <button class="iconbtn" id="bNext" style="color:var(--ink)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM5 5l10 7-10 7z"/></svg></button>
       <button class="iconbtn dot" id="bRep"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></svg><span class="one" id="repOne"></span></button>
     </div>
+    <div class="volrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z"/></svg>
+      <input type="range" id="vol" min="0" max="100" value="100" aria-label="Volume">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></div>
     <div class="devrow"><button id="fDev" aria-label="Choose where the music plays"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><circle cx="12" cy="14" r="3.5"/><path d="M12 7h.01"/></svg><span id="fDevName">Devices</span></button></div>
   </div>
 </section>
@@ -727,6 +731,7 @@ function render() {
         <button class="item" data-autosave><span>Save songs automatically<br><span class="muted" style="font-size:12px">Off: songs stream from your PC and are only saved when you tap Download</span></span><i class="switch ${autoSaveOn() ? 'on' : ''}"></i></button>
         <button class="item" data-smart><span>Smart downloads<br><span class="muted" style="font-size:12px">Keeps your 30 most-played songs on this phone, so they play even when your PC is off</span></span><i class="switch ${smartOn() ? 'on' : ''}"></i></button>
         <button class="item" data-autoplay><span>Autoplay<br><span class="muted" style="font-size:12px">When your music ends, keep playing similar songs</span></span><i class="switch ${localStorage.getItem('autoplay') === '0' ? '' : 'on'}"></i></button>
+        ${navigator.audioSession ? `<button class="item" data-mix><span>Play alongside other apps<br><span class="muted" style="font-size:12px">Other sounds (videos, games, calls) don't pause your music. Your music then follows the silent switch and stops when the phone locks</span></span><i class="switch ${localStorage.getItem('mix') === '1' ? 'on' : ''}"></i></button>` : ''}
         <button class="item" data-cleanup><span>Auto-remove songs not played in 90 days<br><span class="muted" style="font-size:12px">Liked &amp; playlist songs are never removed</span></span><i class="switch ${localStorage.getItem('cleanup') === '1' ? 'on' : ''}"></i></button>
         <button class="item danger" data-clearall>Remove all downloads</button></div>
       <h2>Appearance</h2>
@@ -893,6 +898,7 @@ $('#main').addEventListener('click', e => {
   if (th) { const [k, v] = th.dataset.theme.split(':'); localStorage.setItem('theme', JSON.stringify({ ...theme(), [k]: v })); applyTheme(); return render(); }
   if (t.closest('[data-reorder]')) { view.edit = !view.edit; view.f = ''; return render(); }
   if (view.edit && t.closest('#plrows')) return;
+  if (t.closest('[data-mix]')) { localStorage.setItem('mix', localStorage.getItem('mix') === '1' ? '0' : '1'); applyMix(); toast(localStorage.getItem('mix') === '1' ? 'Waltz will play alongside other apps' : 'Other apps will pause Waltz, as before'); return render(); }
   if (t.closest('[data-autoplay]')) { localStorage.setItem('autoplay', localStorage.getItem('autoplay') === '0' ? '1' : '0'); autoFor = ''; return render(); }
   if (t.closest('[data-cleanup]')) { localStorage.setItem('cleanup', localStorage.getItem('cleanup') === '1' ? '0' : '1'); autoCleanup(); return render(); }
   if (t.closest('[data-clearall]')) { if (confirm('Remove every downloaded song from this phone? Your playlists stay.')) Promise.all([...saved.keys()].map(removeDownload)).then(() => toast('All downloads removed')); return; }
@@ -1249,7 +1255,30 @@ $('#queuePane').onclick = e => { const r = e.target.closest('[data-q]'); if (!r)
 audio.addEventListener('playing', () => { loading = false; updateNow(); });
 audio.addEventListener('waiting', () => { loading = true; updateNow(); });
 audio.addEventListener('pause', () => { pausedAt = Date.now(); updateNow(); });
-audio.addEventListener('play', () => { pausedAt = 0; });
+audio.addEventListener('play', () => { pausedAt = 0; volCtx?.resume().catch(() => {}); });
+/* ---- volume ----
+   Computers: the audio element's own volume. iPhone ignores that, so there the sound goes through a
+   Web Audio gain instead, set up only once you move the slider below 100%. */
+let volCtx = null, volGain = null;
+const volNative = (() => { const v = audio.volume; try { audio.volume = 0.5; } catch {} const ok = audio.volume === 0.5; audio.volume = v; return ok; })();
+function setVol(pct) {
+  const g = (pct / 100) ** 2;   // feels even across the slider
+  if (volNative) { audio.volume = g; return; }
+  if (!volGain) {
+    if (pct >= 100) return;
+    try {
+      volCtx = new (window.AudioContext || window.webkitAudioContext)();
+      volGain = volCtx.createGain(); volCtx.createMediaElementSource(audio).connect(volGain).connect(volCtx.destination);
+    } catch { volCtx = volGain = null; return; }
+  }
+  volGain.gain.value = g; volCtx.resume().catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && volCtx && !audio.paused) volCtx.resume().catch(() => {}); });
+$('#vol').value = localStorage.getItem('vol') || 100;
+$('#vol').addEventListener('input', () => { localStorage.setItem('vol', $('#vol').value); setVol(+$('#vol').value); });
+if (+$('#vol').value < 100) { if (volNative) setVol(+$('#vol').value); else addEventListener('pointerdown', () => setVol(+$('#vol').value), { once: true }); }   // iPhone needs a tap first
+function applyMix() { try { if (navigator.audioSession) navigator.audioSession.type = localStorage.getItem('mix') === '1' ? 'ambient' : 'playback'; } catch {} }
+applyMix();
 audio.addEventListener('ended', () => {
   if (sleepEnd) { sleepEnd = false; showSleep(); audio.currentTime = 0; toast('Sleep timer: paused'); return updateNow(); }
   next(true);
@@ -1394,7 +1423,7 @@ function prevSong() { if (qi > 0) { qi--; load(); } else audio.currentTime = 0; 
 (() => {   // full player: swipe down to close, swipe the artwork sideways to skip
   const f = $('#full'); let x0 = 0, y0 = 0, dx = 0, dy = 0, on = false, onArt = false;
   f.addEventListener('touchstart', e => {
-    on = !e.target.closest('#queuePane, #lyricsPane, #seek'); if (!on) return;
+    on = !e.target.closest('#queuePane, #lyricsPane, #seek, #vol'); if (!on) return;
     onArt = !!e.target.closest('#fArt, #fBg, #fShade'); x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = dy = 0; f.style.transition = 'none';
   }, { passive: true });
   f.addEventListener('touchmove', e => {
