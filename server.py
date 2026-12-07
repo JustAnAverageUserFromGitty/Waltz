@@ -1129,7 +1129,10 @@ def keep_copy(vid, fmt):
 # ======================= beat pulses =======================
 # The phone makes the artwork pulse and hit with the music. Working that out takes a few seconds
 # per song, so the PC does it once (from its copy of the song) and keeps the result.
-PULSE = DATA / "pulse"
+PULSE = DATA / "pulse2"   # (2: bass hits only; the first version's folder is removed)
+if (DATA / "pulse").exists():
+    import shutil
+    shutil.rmtree(DATA / "pulse", ignore_errors=True)
 PULSE_FPS = 30
 pulse_jobs: set = set()
 pulse_pool = ThreadPoolExecutor(max_workers=1)
@@ -1151,6 +1154,8 @@ def song_samples(path, sr):
 
 
 def pulse_data(path):
+    """Loudness (for the artwork's swell) and bass hits (for its impacts): kick drums, bass drops.
+    Only the bass counts, so cymbals, vocals and chords don't set off impacts."""
     import numpy as np
     sr, fps, n = 11025, PULSE_FPS, 1024
     x = song_samples(path, sr).astype("float32")
@@ -1159,33 +1164,39 @@ def pulse_data(path):
     if count < fps:
         return {"fps": fps, "e": [], "h": []}
     window = np.hanning(n).astype("float32")
-    e, onset_low, onset_all, prev = np.zeros(count), np.zeros(count), np.zeros(count), None
+    e, low_flux, low_e, all_e = (np.zeros(count) for _ in range(4))
+    prev = None
     for a in range(0, count, 2048):     # in blocks, to keep memory small
         starts = (np.arange(a, min(count, a + 2048)) * hop).astype(int)
         frames = x[starts[:, None] + np.arange(n)]
         e[a:a + len(starts)] = np.sqrt((frames ** 2).mean(1))
-        mag = np.log1p(100 * np.abs(np.fft.rfft(frames * window, axis=1)))
-        before = np.vstack([prev if prev is not None else mag[:1], mag[:-1]])
-        flux = np.maximum(0, mag - before)
-        onset_low[a:a + len(starts)] = flux[:, 3:15].sum(1)       # ~30-160 Hz: kick drums, bass hits
-        onset_all[a:a + len(starts)] = flux.sum(1)
-        prev = mag[-1:]
-
-    def scaled(v):
-        top = np.percentile(v, 99) or 1
-        return np.clip(v / top, 0, 1.5)
+        power = np.abs(np.fft.rfft(frames * window, axis=1)) ** 2
+        bass = np.log1p(1e4 * power[:, 2:13])                 # ~20-140 Hz: kick drums, bass
+        before = np.vstack([prev if prev is not None else bass[:1], bass[:-1]])
+        low_flux[a:a + len(starts)] = np.maximum(0, bass - before).sum(1)
+        low_e[a:a + len(starts)] = power[:, 2:13].sum(1)
+        all_e[a:a + len(starts)] = power[:, 2:].sum(1)
+        prev = bass[-1:]
     db = 20 * np.log10(e + 1e-6)
     lo, hi = np.percentile(db, 10), np.percentile(db, 99)
     loud = np.clip((db - lo) / max(hi - lo, 1e-3), 0, 1)
-    onset = 0.6 * scaled(onset_low) + 0.4 * scaled(onset_all)
+
+    onset = low_flux / (np.percentile(low_flux, 99) or 1)
+    share = low_e / (all_e + 1e-9)                              # how much of the sound is bass
+    strong = np.percentile(low_e, 95) or 1
     pad = np.pad(onset, 15, mode="edge")
     local = np.median(np.lib.stride_tricks.sliding_window_view(pad, 31), axis=1)
-    hits, last = [], -99
-    for i in range(1, count - 1):
+    found, last = [], -99
+    for i in range(1, count - 2):
         v = onset[i]
-        if v >= onset[i - 1] and v > onset[i + 1] and v > local[i] + 0.22 and v > 0.4 and i - last >= 4:
-            hits.append([i, int(min(v, 1.2) / 1.2 * 99)])
-            last = i
+        if (v >= onset[i - 1] and v > onset[i + 1] and v > local[i] + 0.2 and v > 0.3 and i - last >= 5
+                and share[i + 1] > 0.2 and low_e[i + 1] > 0.15 * strong):    # a real bass hit, not noise
+            found.append((i, v)); last = i
+    hits = []
+    if found:
+        # strength compared with this song's usual bass hit, so steady kicks all look the same
+        usual = float(np.median([v for _, v in found])) or 1
+        hits = [[i, int(min(1.0, v / usual / 1.25) * 99)] for i, v in found]
     # lag: a frame is measured over its whole length, so its sound is centred a little later
     return {"fps": fps, "lag": round(n / 2 / sr, 3), "e": [int(v * 99) for v in loud], "h": hits}
 

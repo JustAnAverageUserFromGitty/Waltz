@@ -1295,9 +1295,9 @@ $('#vol').addEventListener('pointerdown', volSetup); $('#vol').addEventListener(
 $('#vol').addEventListener('input', () => { localStorage.setItem('vol', $('#vol').value); setVol(+$('#vol').value); });
 if (+$('#vol').value < 100) { if (volNative) setVol(+$('#vol').value); else addEventListener('touchend', () => { volSetup(); setVol(+$('#vol').value); }, { once: true }); }   // iPhone needs a tap first
 /* ---- beat effects ----
-   The PC works out each song's loudness and hits (kick drums, big chords) once; here the artwork
-   follows them: it swells with the loudness, punches on each hit, and the biggest hits get a
-   tiny shake and flash. Nothing here touches the sound itself. */
+   The PC works out each song's loudness and bass hits (kick drums, bass drops) once; here the artwork
+   follows them: it swells with the loudness, and every bass hit gives the same small punch,
+   shake and flash. Nothing here touches the sound itself. */
 const beatsOn = () => (localStorage.getItem('beats') ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1')) === '1';
 const pulses = new Map();   // song id -> data, or 'wait'
 let pulseRun = false, kick = 0, flash = 0, shake = 0, hp = 0, lastIdx = -1, lastT = 0, lastImpact = 0;
@@ -1306,7 +1306,7 @@ async function getPulse(id) {
   pulses.set(id, 'wait');
   for (let i = 0; i < 20 && queue[qi]?.id === id; i++) {
     try {
-      const r = await api('/api/pulse/' + id);
+      const r = await api('/api/pulse/' + id + '?v=2');
       if (r.status === 200) { const d = await r.json(); pulses.set(id, d.e?.length ? d : null); hp = 0; lastIdx = -1; return pulseWake(); }
     } catch {}
     await new Promise(r => setTimeout(r, 4000));
@@ -1336,8 +1336,8 @@ function pulseTick(now) {
     while (hp < d.h.length && d.h[hp][0] <= idx) {
       const [at, st] = d.h[hp++], s = st / 99;
       if (idx - at > 2) continue;                    // too late to show
-      kick = Math.max(kick, s);
-      if (s > 0.75 && now - lastImpact > 280) { lastImpact = now; flash = Math.max(flash, (s - 0.7) * 0.5); shake = 1; }
+      if (s < 0.45 || now - lastImpact < 180) continue;   // (a much weaker bass note than usual: no impact)
+      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, s); flash = Math.max(flash, 0.07 * s);   // every bass hit: same punch, shake and flash
     }
     lastIdx = idx;
   }
