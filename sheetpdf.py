@@ -136,6 +136,37 @@ def layout(pages):
     return bars
 
 
+def pick_bars(bars, sc):
+    """The score's bar times (from its MIDI file) that fit the printed page: with no pickup, or the
+    pickup whose bars hold as many notes as the first line of music shows (a bar with fewer notes is
+    drawn narrower; a pickup of two notes is a narrow first bar)."""
+    first = [b for b in bars if b["page"] == bars[0]["page"] and b["top"] == bars[0]["top"]] if bars else []
+    if len(first) < 3 or not sc.get("alt"):
+        return sc["bars"]
+    widths = np.array([b["x1"] - b["x0"] for b in first], float)
+    on = np.array(sc["onsets"])
+
+    def misfit(times):
+        t = list(times[:len(first) + 1])
+        if len(t) < len(first) + 1:
+            return float("inf")
+        counts = np.array([((on >= a - 1e-3) & (on < b - 1e-3)).sum() for a, b in zip(t, t[1:])], float)
+        a = np.vstack([counts, np.ones_like(counts)]).T            # width = notes x a + b, as near as can be
+        fit, *_ = np.linalg.lstsq(a, widths, rcond=None)
+        if fit[0] <= 0:
+            return float("inf")
+        return float(np.abs(a @ fit - widths).mean() / widths.mean())
+    if widths[0] > 0.65 * widths[1]:
+        return sc["bars"]                                          # the first bar isn't a narrow one: no pickup
+    def first_two(times):
+        return [((on >= a - 1e-3) & (on < b - 1e-3)).sum() for a, b in zip(times[:2], times[1:3])]
+    fits = [t for t in sc["alt"] if len(t) > 2 and 0 < first_two(t)[0] < first_two(t)[1]]
+    if not fits:
+        return sc["bars"]
+    best = min(fits, key=misfit)
+    return best if misfit(best) < 0.8 * misfit(sc["bars"]) else sc["bars"]
+
+
 def timing(bars, midi_bars, start, stop, end):
     """Gives each bar on the page its time in the recording (t0, t1). midi_bars: the bar times of
     the score's MIDI file (its own tempo, 0..end), if there is one; the score is spread over the
@@ -147,7 +178,10 @@ def timing(bars, midi_bars, start, stop, end):
     if midi_bars and k:
         mb = list(midi_bars) + [end]
         # the same number of bars: each takes its own time; else (repeats played twice, say) in step
-        idx = np.arange(n + 1) * (len(mb) - 1) / n
+        m = len(mb) - 1
+        idx = np.arange(n + 1) * m / n
+        if n > 1 and m > 1:                     # the first bar exactly (a pickup is short), the rest in step
+            idx = np.concatenate([[0], 1 + np.arange(n) * (m - 1) / (n - 1)])
         times = np.interp(idx, np.arange(len(mb)), mb)
         edges = [start + t * k for t in times]
     else:

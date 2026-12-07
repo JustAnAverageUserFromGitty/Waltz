@@ -72,7 +72,7 @@ As soon as a classical piece plays, your PC looks it up in the
 [Mutopia Project](https://www.mutopiaproject.org), a free library of public-domain and Creative
 Commons sheet music (its catalogue is in `classical/`), and downloads the score once: the PDF to show,
 and the MIDI file for how long each bar lasts. It finds the bars on the pages (`sheetpdf.py`) and
-spreads the score over the music in the recording. Performers speed up and slow down, so the line
+spreads the score over the music in the recording, from its first note (found to a hundredth of a second, past any silence, hiss or room noise before it). Pieces that begin with a pickup, like Für Elise, get a short first bar. Performers speed up and slow down, so the line
 can be a little ahead or behind in places. The PC gets the next song in your queue ready ahead of time.
 
 ### Score videos

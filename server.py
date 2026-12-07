@@ -1324,12 +1324,25 @@ MUTOPIA = DATA / "mutopia"   # the score files downloaded from it, kept
 sheet_pool = ThreadPoolExecutor(max_workers=1)
 sheet_jobs: dict = {}        # vid -> when the job started
 song_meta: dict = {}         # vid -> (title, artist, album, duration)
+SHEET_V = 2                  # 2: exact start of the music, pickups
 SHEET_TYPES = (".pdf", ".mscz", ".mscx", ".mxl", ".musicxml", ".xml")
 
 
 def music_span(vid, duration):
-    """Where the music starts and ends in the recording (seconds), from the beat data if the PC
-    has it, or else from a quick look at the song file. Falls back to the whole song."""
+    """Where the music starts and ends in the recording (seconds): the first note, to a hundredth
+    of a second, not the hiss, breath or chair creak before it. From the song file on the PC, or
+    else from the beat data. Falls back to the whole song."""
+    src = cached(vid, "webm") or cached(vid, "m4a")
+    if not src:
+        try:
+            src = download(vid, "opus")         # (the whole song, to find exactly where its music starts)
+        except Exception:
+            src = None
+    if src:
+        try:
+            return sound_span(song_samples(src, 4000), 4000)
+        except Exception:
+            pass
     try:
         d = json.loads((PULSE / f"{vid}.json").read_text())
         e = d.get("e") or []
@@ -1339,19 +1352,38 @@ def music_span(vid, duration):
                 return on[0] / d["fps"], (on[-1] + 1) / d["fps"]
     except (OSError, ValueError):
         pass
-    src = cached(vid, "webm") or cached(vid, "m4a")
-    if src:
-        try:
-            import numpy as np
-            x = song_samples(src, 4000)
-            m = len(x) // 400
-            if m > 10:
-                db = 20 * np.log10(np.sqrt((x[:m * 400].reshape(m, 400) ** 2).mean(1)) + 1e-6)
-                on = np.where(db > db.max() - 35)[0]
-                return on[0] / 10, (on[-1] + 1) / 10
-        except Exception:
-            pass
     return 0.0, float(duration or 0)
+
+
+def sound_span(x, sr):
+    """(first note, end of the last one) in seconds, for mono samples x. A note is loud next to
+    the quiet before the music, and keeps sounding: a click or a cough doesn't count."""
+    import numpy as np
+    hop = sr // 100                                         # 10 ms steps
+    m = len(x) // hop
+    if m < 50:
+        raise ValueError("too short")
+    power = (x[:m * hop].reshape(m, hop) ** 2).mean(1)
+    fine = 10 * np.log10(power + 1e-12)
+    db = 10 * np.log10(np.convolve(power, np.ones(10) / 10, "same") + 1e-12)   # (noise is steadier over 0.1 s)
+    peak, floor = np.percentile(db, 99.5), np.percentile(db, 2)
+    lead = np.median(db[:30])                               # before the music: silence, hiss or room noise
+    noise = max(floor, lead) if lead < peak - 30 else floor
+    thr = min(max(peak - 45, noise + 10), peak - 15)        # quiet music counts, background noise doesn't
+    loud = db > thr
+    # kept up: more than half of the next half second is loud too
+    kept = np.convolve(loud.astype(float), np.ones(50) / 50, "full")[49:49 + m] > 0.5
+    on = np.where(loud & kept)[0]
+    if not len(on):
+        raise ValueError("no music found")
+    first = on[0]
+    near = np.where(fine[max(0, first - 10):first + 10] > thr)[0]   # to the hundredth: where the note begins
+    if len(near):
+        first = max(0, first - 10) + near[0]
+    on = [first]
+    end = np.where(loud)[0]
+    end = end[end >= on[0]]
+    return round(on[0] / 100, 2), round((end[-1] + 1) / 100, 2)
 
 
 def mutopia_score(title, artist, album, duration):
@@ -1446,8 +1478,8 @@ def build_sheet(vid):
             raise ValueError("no bars found on the pages")
         start, stop = music_span(vid, duration)
         end = max(n[0] + n[1] for n in sc["notes"]) if sc else 0
-        sheetpdf.timing(bars, sc["bars"] if sc else None, start, stop, end)
-        out = {"pages": [[w, h] for w, h, _ in pages], "bars": bars, **info, "file": str(pdf)}
+        sheetpdf.timing(bars, sheetpdf.pick_bars(bars, sc) if sc else None, start, stop, end)
+        out = {"pages": [[w, h] for w, h, _ in pages], "bars": bars, **info, "file": str(pdf), "v": SHEET_V}
         tmp = SHEETS / f"{vid}.tmp"
         tmp.write_text(json.dumps(out, separators=(",", ":")))
         os.replace(tmp, SHEETS / f"{vid}.json")
@@ -1488,7 +1520,9 @@ def song_sheet(vid):
         d = json.loads(done.read_text())
         d.pop("file", None)
         # pieces it couldn't find, or couldn't get: look again after a day (an hour for errors)
-        if not (d.get("none") or d.get("error")) or time.time() - done.stat().st_mtime < (3600 if d.get("error") else 86400):
+        if d.get("bars") and d.get("v", 1) < SHEET_V:
+            pass                                    # made by an older version: make it again
+        elif not (d.get("none") or d.get("error")) or time.time() - done.stat().st_mtime < (3600 if d.get("error") else 86400):
             r = jsonify(d)
             r.headers["Cache-Control"] = "no-cache"
             return r
