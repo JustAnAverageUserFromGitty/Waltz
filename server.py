@@ -1314,80 +1314,23 @@ def pulse(vid):
 
 
 # ======================= sheet music (classical) =======================
-# Classical pieces get their printed sheet music, with a line moving through it as the music plays.
+# Classical pieces get their printed sheet music, the whole score to scroll through.
 # The app says what the song is (title, artist, album); the PC finds the piece in the free Mutopia
-# library (classical/), downloads its score once (the PDF, and the MIDI file for the bar timings),
-# turns the pages into pictures and finds the bars on them (sheetpdf.py). Or you give it your own
-# sheet music (a PDF, or a MuseScore file).
+# library (classical/) and downloads its PDF once (and the MIDI files, to tell which movement it is);
+# pages are drawn from it for the phone (sheetpdf.py). Or you give it your own sheet music (a PDF,
+# or a MuseScore file).
 SHEETS = DATA / "sheets"
 MUTOPIA = DATA / "mutopia"   # the score files downloaded from it, kept
 sheet_pool = ThreadPoolExecutor(max_workers=1)
 sheet_jobs: dict = {}        # vid -> when the job started
 song_meta: dict = {}         # vid -> (title, artist, album, duration)
-SHEET_V = 2                  # 2: exact start of the music, pickups
+SHEET_V = 3                  # 3: just the pages (older ones had bar places and times)
 SHEET_TYPES = (".pdf", ".mscz", ".mscx", ".mxl", ".musicxml", ".xml")
 
 
-def music_span(vid, duration):
-    """Where the music starts and ends in the recording (seconds): the first note, to a hundredth
-    of a second, not the hiss, breath or chair creak before it. From the song file on the PC, or
-    else from the beat data. Falls back to the whole song."""
-    src = cached(vid, "webm") or cached(vid, "m4a")
-    if not src:
-        try:
-            src = download(vid, "opus")         # (the whole song, to find exactly where its music starts)
-        except Exception:
-            src = None
-    if src:
-        try:
-            return sound_span(song_samples(src, 4000), 4000)
-        except Exception:
-            pass
-    try:
-        d = json.loads((PULSE / f"{vid}.json").read_text())
-        e = d.get("e") or []
-        if e:
-            on = [i for i, v in enumerate(e) if v >= 8]
-            if on:
-                return on[0] / d["fps"], (on[-1] + 1) / d["fps"]
-    except (OSError, ValueError):
-        pass
-    return 0.0, float(duration or 0)
-
-
-def sound_span(x, sr):
-    """(first note, end of the last one) in seconds, for mono samples x. A note is loud next to
-    the quiet before the music, and keeps sounding: a click or a cough doesn't count."""
-    import numpy as np
-    hop = sr // 100                                         # 10 ms steps
-    m = len(x) // hop
-    if m < 50:
-        raise ValueError("too short")
-    power = (x[:m * hop].reshape(m, hop) ** 2).mean(1)
-    fine = 10 * np.log10(power + 1e-12)
-    db = 10 * np.log10(np.convolve(power, np.ones(10) / 10, "same") + 1e-12)   # (noise is steadier over 0.1 s)
-    peak, floor = np.percentile(db, 99.5), np.percentile(db, 2)
-    lead = np.median(db[:30])                               # before the music: silence, hiss or room noise
-    noise = max(floor, lead) if lead < peak - 30 else floor
-    thr = min(max(peak - 45, noise + 10), peak - 15)        # quiet music counts, background noise doesn't
-    loud = db > thr
-    # kept up: more than half of the next half second is loud too
-    kept = np.convolve(loud.astype(float), np.ones(50) / 50, "full")[49:49 + m] > 0.5
-    on = np.where(loud & kept)[0]
-    if not len(on):
-        raise ValueError("no music found")
-    first = on[0]
-    near = np.where(fine[max(0, first - 10):first + 10] > thr)[0]   # to the hundredth: where the note begins
-    if len(near):
-        first = max(0, first - 10) + near[0]
-    on = [first]
-    end = np.where(loud)[0]
-    end = end[end >= on[0]]
-    return round(on[0] / 100, 2), round((end[-1] + 1) / 100, 2)
-
-
 def mutopia_score(title, artist, album, duration):
-    """The best fitting piece on Mutopia: (its PDF, its MIDI, info), or None."""
+    """The best fitting piece on Mutopia: (its PDF, info), or None. (A piece in movements: the
+    movement closest in length to the song, from the length of each one's MIDI file.)"""
     import classical
     import midi
     best = None
@@ -1397,7 +1340,7 @@ def mutopia_score(title, artist, album, duration):
         except Exception as e:
             log(f"couldn't get the score {piece['p']} from Mutopia: {e}")
             continue
-        for name, data in files[:8]:          # (movements in separate files: the one closest in length)
+        for name, data in files[:8]:
             try:
                 sc = midi.read(data)
             except Exception:
@@ -1405,14 +1348,14 @@ def mutopia_score(title, artist, album, duration):
             end = max(n[0] + n[1] for n in sc["notes"])
             rank = pts - 4 * abs(math.log(max(end, 1) / max(float(duration or end), 1)))
             if not best or rank > best[0]:
-                best = (rank, sc, piece, name)
+                best = (rank, piece, name)
     if not best:
         return None
-    _, sc, piece, name = best
+    _, piece, name = best
     classical.pdf(piece, name, MUTOPIA)
     pdf = MUTOPIA / piece["p"] / f"{name}.pdf"             # (kept there; pages are drawn from it)
-    return pdf, sc, {"by": "Mutopia", "title": piece["t"], "composer": piece["n"],
-                     "link": classical.index()["source"] + piece["p"] + "/"}
+    return pdf, {"by": "Mutopia", "title": piece["t"], "composer": piece["n"],
+                 "link": classical.index()["source"] + piece["p"] + "/"}
 
 
 SCORE_VIDEO = "bv*[vcodec^=avc1][height<=720][ext=mp4]/bv*[height<=720][ext=mp4]/bv*[vcodec^=avc1][ext=mp4]"
@@ -1448,42 +1391,28 @@ def get_score_video(vid):
 
 
 def build_sheet(vid):
-    """Makes data/sheets/<vid>.json and the page pictures in data/sheets/<vid>/."""
-    import shutil as sh
+    """Makes data/sheets/<vid>.json: where the score's PDF is, and its pages' sizes."""
     import sheetpdf
     title, artist, album, duration = song_meta.get(vid, ("", "", "", 0))
-    folder = SHEETS / vid
     try:
         mine = SHEETS / f"{vid}.pdf"
         if is_score_video(vid):
             get_score_video(vid)
             return
         if mine.exists():
-            pdf, sc, info = mine, None, {"by": None}
-            mid = SHEETS / f"{vid}.mid"                     # (from MuseScore: the bar timings)
-            if mid.exists():
-                import midi
-                sc = midi.read(mid.read_bytes())
+            pdf, info = mine, {"by": None}
         else:
             found = mutopia_score(title, artist, album, duration)
             if not found:
-                out = {"none": True}
-                (SHEETS / f"{vid}.json").write_text(json.dumps(out))
+                (SHEETS / f"{vid}.json").write_text(json.dumps({"none": True}))
                 return
-            pdf, sc, info = found
-        sh.rmtree(folder, ignore_errors=True)                 # (page pictures of older versions)
-        pages = sheetpdf.render(pdf.read_bytes())
-        bars = sheetpdf.layout(pages)
-        if not bars:
-            raise ValueError("no bars found on the pages")
-        start, stop = music_span(vid, duration)
-        end = max(n[0] + n[1] for n in sc["notes"]) if sc else 0
-        sheetpdf.timing(bars, sheetpdf.pick_bars(bars, sc) if sc else None, start, stop, end)
-        out = {"pages": [[w, h] for w, h, _ in pages], "bars": bars, **info, "file": str(pdf), "v": SHEET_V}
+            pdf, info = found
+        pages = sheetpdf.sizes(pdf)
+        out = {"pages": pages, **info, "file": str(pdf), "v": SHEET_V}
         tmp = SHEETS / f"{vid}.tmp"
         tmp.write_text(json.dumps(out, separators=(",", ":")))
         os.replace(tmp, SHEETS / f"{vid}.json")
-        log(f"sheet music for {title or vid}: {len(pages)} pages, {len(bars)} bars")
+        log(f"sheet music for {title or vid}: {len(pages)} pages")
     except ImportError:
         (SHEETS / f"{vid}.json").write_text(json.dumps({"error": "The PC is still installing what it needs for sheet music. Try again in a minute."}))
     except Exception as e:
@@ -1520,7 +1449,7 @@ def song_sheet(vid):
         d = json.loads(done.read_text())
         d.pop("file", None)
         # pieces it couldn't find, or couldn't get: look again after a day (an hour for errors)
-        if d.get("bars") and d.get("v", 1) < SHEET_V:
+        if d.get("pages") and d.get("v", 1) < SHEET_V:
             pass                                    # made by an older version: make it again
         elif not (d.get("none") or d.get("error")) or time.time() - done.stat().st_mtime < (3600 if d.get("error") else 86400):
             r = jsonify(d)
@@ -1573,22 +1502,18 @@ def find_musescore():
 
 
 def musescore_convert(data, ext):
-    """A MuseScore or MusicXML file -> (PDF, MIDI) with MuseScore on this PC."""
+    """A MuseScore or MusicXML file -> PDF, with MuseScore on this PC."""
     exe = find_musescore()
     if not exe:
         raise ValueError("For this kind of file, install MuseScore on the PC (or download the PDF version)")
     import tempfile
     with tempfile.TemporaryDirectory() as d:
-        src = Path(d) / ("score" + ext)
+        src, dst = Path(d) / ("score" + ext), Path(d) / "score.pdf"
         src.write_bytes(data)
-        out = {}
-        for kind in ("pdf", "mid"):
-            dst = Path(d) / f"score.{kind}"
-            subprocess.run([exe, "-o", str(dst), str(src)], capture_output=True, timeout=180)
-            out[kind] = dst.read_bytes() if dst.exists() else None
-        if not out["pdf"]:
+        subprocess.run([exe, "-o", str(dst), str(src)], capture_output=True, timeout=180)
+        if not dst.exists():
             raise ValueError("MuseScore couldn't convert that file")
-        return out["pdf"], out["mid"]
+        return dst.read_bytes()
 
 
 @app.route("/api/score/<vid>", methods=["POST", "DELETE"])
@@ -1609,7 +1534,7 @@ def song_score(vid):
     if not data or len(data) > 30 * 1024 * 1024:
         return jsonify(error="That file is empty or too big"), 400
     try:
-        pdf, mid = (data, None) if ext == ".pdf" else musescore_convert(data, ext)
+        pdf = data if ext == ".pdf" else musescore_convert(data, ext)
         if not pdf.startswith(b"%PDF"):
             raise ValueError("That isn't a PDF file")
     except Exception as e:
@@ -1618,8 +1543,6 @@ def song_score(vid):
     for f in files:
         f.unlink(missing_ok=True)
     (SHEETS / f"{vid}.pdf").write_bytes(pdf)
-    if mid:
-        (SHEETS / f"{vid}.mid").write_bytes(mid)
     sheet_jobs.pop(vid, None)
     start_sheet(vid)
     return jsonify(ok=True), 202

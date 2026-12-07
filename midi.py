@@ -1,7 +1,7 @@
 """Reads a MIDI file (for example one downloaded from MuseScore) into notes, bar lines and key.
 
-No extra packages: MIDI is a simple format. Times come out in seconds of the score's own tempo;
-server.py then spreads them over the recording."""
+No extra packages: MIDI is a simple format. Times come out in seconds of the score's own tempo
+(server.py uses the length to tell a piece's movements apart)."""
 import struct
 
 
@@ -77,62 +77,10 @@ def read(data):
                     for a, b, p, v, tr in raw])
     # bar lines from the time signatures
     end, bars, sigs = max(n[1] for n in raw), [], sorted(dict((s[0], s) for s in sigs).values())
-    pickups = []
     for k, (tick, num, den) in enumerate(sigs):
         stop = sigs[k + 1][0] if k + 1 < len(sigs) else end
         step = division * 4 * num // den
-        if step > 0:
-            bars += [round(seconds(t), 4) for t in range(tick, stop, step)]
-            if k == 0:
-                pickups = [(t, stop) for t in _pickups(step, division)]
-    # Music can begin with a pickup before the first full bar (Für Elise's E-D#), with a short bar
-    # to make up for it at the repeat. The MIDI file doesn't say: each possible pickup's bars are
-    # kept, and the printed page shows which is right (sheetpdf.pick_bars).
-    alt = []
-    for off, stop in pickups:
-        t = _bar_ticks(raw, sigs[0][0], stop, division * 4 * sigs[0][1] // sigs[0][2], division, off)
-        rest = [b for b in bars if b >= seconds(stop) - 1e-6]
-        alt.append([round(seconds(x), 4) for x in t] + rest)
-    onsets = sorted({round(seconds(a), 3) for a, *_ in raw})
-    return {"notes": notes, "bars": bars, "alt": alt, "onsets": onsets, "key": key, "tracks": len(used)}
+        while tick < stop and step > 0:
+            bars.append(round(seconds(tick), 4)); tick += step
+    return {"notes": notes, "bars": bars, "key": key, "tracks": len(used)}
 
-
-
-def _pickups(step, division):
-    """The pickups a bar of `step` ticks could have: every sixteenth note short of a bar."""
-    unit = division // 4
-    return list(range(unit, step, unit)) if unit > 0 and step % unit == 0 else []
-
-
-def _bar_ticks(raw, start, stop, step, division, pickup):
-    """Where the bars start (ticks), after a pickup of `pickup` ticks: every `step` from there, but
-    with a short bar wherever the music fits much better with one (the end of a repeat, which makes
-    up for the pickup). Bars usually start with more notes, and lower ones, than the beats between."""
-    unit = division // 4
-    weight = {}
-    for a, _, p, _, _ in raw:
-        if start <= a < stop:
-            weight[a] = weight.get(a, 0) + 1 + (p < 60)
-    n, full, first = (stop - start) // unit + 1, step // unit, pickup // unit
-    w = [weight.get(start + i * unit, 0) for i in range(n)]
-    mean = sum(w) / max(1, sum(1 for x in w if x)) or 1
-    short = 3.0 * mean                                  # what a short bar costs
-    NEG = float("-inf")
-    best, back = [NEG] * n, [0] * n
-    if first < n:
-        best[first], back[first] = w[first], 0
-    for i in range(first, n):                           # best[i]: a bar line at i, the best way there
-        if best[i] == NEG:
-            continue
-        for j in range(1, full + 1):
-            k = i + j
-            if k >= n:
-                break
-            v = best[i] + w[k] - (0 if j == full else short)
-            if v > best[k]:
-                best[k], back[k] = v, i
-    last = max(range(max(first, n - full), n), key=lambda i: best[i])
-    out = [last]
-    while out[-1] > first:
-        out.append(back[out[-1]])
-    return [start] + [start + i * unit for i in reversed(out)]

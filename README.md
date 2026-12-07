@@ -64,16 +64,15 @@ In the full player the artwork pulses and hits with the music (turn it off in Se
 **Beat effects**).
 
 For **classical music**, the note button at the top of the player shows the piece's printed sheet
-music, with a red line moving through it as it plays; it scrolls along and turns the pages by
-itself. Other songs don't have the button. A song counts as classical when its title, artist or
-album names a classical composer, or a catalogue number such as BWV 846, K. 545 or Op. 27 No. 2.
+music: the whole score, page after page, to scroll through. Other songs don't have the button. A song
+counts as classical when its title, artist or album names a classical composer, or a catalogue number
+such as BWV 846, K. 545 or Op. 27 No. 2.
 
 As soon as a classical piece plays, your PC looks it up in the
 [Mutopia Project](https://www.mutopiaproject.org), a free library of public-domain and Creative
-Commons sheet music (its catalogue is in `classical/`), and downloads the score once: the PDF to show,
-and the MIDI file for how long each bar lasts. It finds the bars on the pages (`sheetpdf.py`) and
-spreads the score over the music in the recording, from its first note (found to a hundredth of a second, past any silence, hiss or room noise before it). Pieces that begin with a pickup, like Für Elise, get a short first bar. Performers speed up and slow down, so the line
-can be a little ahead or behind in places. The PC gets the next song in your queue ready ahead of time.
+Commons sheet music (its catalogue is in `classical/`), and downloads the score's PDF once (plus its
+MIDI files, to tell which movement is playing). The pages are drawn from the PDF at your phone's
+screen size (`sheetpdf.py`). The PC gets the next song in your queue ready ahead of time.
 
 ### Score videos
 
@@ -89,9 +88,8 @@ the artists' own uploads (their channel, VEVO, official videos), then everyone e
 ### Use your own sheet music
 
 If Mutopia doesn't have the piece, or you'd like a different edition, tap **Score…** and pick its
-**PDF** (for example from MuseScore). MuseScore files and MusicXML work too if MuseScore is installed
-on the PC (it then also gives the bar timings). With a PDF alone, the bars are spread evenly over
-the music.
+**PDF** (for example from IMSLP or MuseScore). MuseScore files and MusicXML work too if MuseScore is
+installed on the PC.
 
 To refresh the Mutopia catalogue: `python tools/mutopia_index.py path/to/MutopiaProject` (a checkout
 of github.com/MutopiaProject/MutopiaProject).

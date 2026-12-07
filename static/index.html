@@ -141,11 +141,9 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 #full.ly #lyricsPane{display:block}#full.ly #fArt{display:none}#full.ly #fBg{opacity:.25}
 #notesPane{flex:1;margin:12px -24px 10px;display:none;position:relative;min-height:0}#full.nt #notesPane{display:block}#full.nt #fArt{display:none}
 #sheetVid{position:absolute;left:12px;top:56px;width:calc(100% - 24px);height:calc(100% - 56px);object-fit:contain;display:none;border-radius:10px;background:#fff}
-#sheetView{position:absolute;inset:56px 12px 0;overflow-y:auto;border-radius:10px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
-#sheetPage{position:relative;background:#fff;border-radius:10px;overflow:hidden}
-#sheetPage img{display:block;width:100%;height:auto}
-#sheetLine{position:absolute;width:3px;margin-left:-1px;background:#e0262b;border-radius:2px;box-shadow:0 0 6px #e0262b99;display:none;pointer-events:none}
-#sheetPageN{position:absolute;right:24px;top:6px;font-size:11px;color:var(--sub)}
+#sheetView{position:absolute;inset:56px 12px 0;overflow-y:auto;border-radius:10px;-webkit-overflow-scrolling:touch}
+.sheetPage{background:#fff;border-radius:10px;overflow:hidden;margin-bottom:10px}
+.sheetPage img{display:block;width:100%;height:auto}
 #fFrom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
 #notesScore{position:absolute;top:0;left:24px;font:inherit;font-size:12px;font-weight:600;color:var(--ink);background:#0006;border:1px solid var(--line);border-radius:16px;padding:6px 12px}
 #notesSrc{position:absolute;top:36px;left:24px;right:24px;font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -322,7 +320,7 @@ button.offbadge{color:var(--gold2)}
     <div id="fArt" class="cov"></div>
     <div id="queuePane"></div>
     <div id="lyricsPane"></div>
-    <div id="notesPane"><div id="sheetView"><div id="sheetPage"><img id="sheetImg" alt=""><div id="sheetLine"></div></div></div><video id="sheetVid" muted playsinline preload="auto"></video><div id="notesMsg"></div><div id="sheetPageN"></div>
+    <div id="notesPane"><div id="sheetView"></div><video id="sheetVid" muted playsinline preload="auto"></video><div id="notesMsg"></div>
       <button id="notesScore">Score…</button><div id="notesSrc"></div>
       <input type="file" id="scoreFile" accept=".pdf,application/pdf,.mscz,.mscx,.mxl,.musicxml,.xml" hidden></div>
     <div class="frow">
@@ -1380,8 +1378,7 @@ document.addEventListener('visibilitychange', pulseWake);
 new MutationObserver(pulseWake).observe($('#full'), { attributes: true, attributeFilter: ['class'] });
 /* ---- sheet music (classical) ----
    For a classical piece, the PC gets its printed sheet music (from the free Mutopia library, or the
-   one you gave it), as page pictures with every bar's place and time. Here the page shows with a
-   red line moving through the bars; it scrolls along and turns the pages by itself. */
+   one you gave it). Here it shows whole, page after page, to scroll through. */
 const noteData = new Map();   // song id -> { pages, bars, ... } | { wait } | { classical: false } | { none } | { error }
 const sheetQuery = t => '?' + new URLSearchParams({ t: t?.title || '', a: t?.artist || '', al: t?.album || '', d: t?.duration || 0 });
 async function getNotes(id) {
@@ -1426,7 +1423,7 @@ $('#scoreFile').onchange = async e => {
     noteData.delete(t.id); getNotes(t.id); toast('Using your sheet music');
   } catch (err) { if (err.message !== 'login') toast("Couldn't send the file to your PC"); }
 };
-let notesRun = false, sheetAt = { id: null, page: -1, top: -1 };
+let notesRun = false, sheetShown = null;
 // Sheet music is for classical music: the PC says which songs are classical
 function notesButton() {
   const t = queue[qi], d = t && noteData.get(t.id), show = !!t && canStream() && !!d && d.classical !== false;   // (unknown yet: hidden)
@@ -1437,7 +1434,7 @@ function notesButton() {
 $('#fNotes').onclick = () => {
   const f = $('#full'); f.classList.remove('q', 'ly'); $('#fLyrics').classList.remove('on'); f.classList.toggle('nt');
   $('#fNotes').classList.toggle('on', f.classList.contains('nt'));
-  sheetAt.top = -1; notesWake();
+  notesWake();
 };
 function notesWake() {
   if (!$('#full').classList.contains('nt') || !$('#full').classList.contains('open') || document.hidden) return;
@@ -1446,16 +1443,15 @@ function notesWake() {
 }
 document.addEventListener('visibilitychange', notesWake);
 audio.addEventListener('playing', notesWake);
-audio.addEventListener('seeked', () => { sheetAt.top = -1; });
 function notesTick() {
   const f = $('#full');
   const v = $('#sheetVid');
   if (!f.classList.contains('nt') || !f.classList.contains('open') || document.hidden) { notesRun = false; if (!v.paused) v.pause(); return; }
   requestAnimationFrame(notesTick);
-  const t = queue[qi], d = t && noteData.get(t.id), ok = !!d?.bars?.length;
+  const t = queue[qi], d = t && noteData.get(t.id), ok = !!d?.pages?.length;
   if (t && !d) getNotes(t.id);
   if (d?.video) {   // a score video: its picture, kept in step with the song (which is its own sound)
-    $('#sheetView').style.visibility = 'hidden'; $('#notesMsg').textContent = ''; $('#sheetPageN').textContent = '';
+    $('#sheetView').style.visibility = 'hidden'; $('#notesMsg').textContent = '';
     $('#notesSrc').textContent = 'Score video' + (d.by ? ' · ' + d.by : '');
     if (v.dataset.id !== t.id) { v.dataset.id = t.id; v.src = `/api/sheet/${t.id}/video.mp4`; }
     v.style.display = 'block';
@@ -1470,25 +1466,13 @@ function notesTick() {
     : d.error ? d.error : d.none ? "The free score library (Mutopia) doesn't have this piece. Tap Score… to use your own PDF." : '';
   $('#notesSrc').textContent = ok ? (d.by ? `Score from ${d.by}${d.title ? ' · ' + d.title : ''}` : 'Your sheet music') : '';
   $('#sheetView').style.visibility = ok ? 'visible' : 'hidden';
-  if (!ok) { $('#sheetPageN').textContent = ''; return; }
-  // the bar playing now, and how far into it
-  const now = audio.currentTime || 0, bars = d.bars;
-  let lo = 0, hi = bars.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (bars[m].t0 <= now) lo = m; else hi = m - 1; }
-  const b = bars[lo], k = Math.max(0, Math.min(1, (now - b.t0) / Math.max(0.01, b.t1 - b.t0)));
-  const img = $('#sheetImg');
-  if (sheetAt.id !== t.id || sheetAt.page !== b.page) {   // turn the page
-    sheetAt = { id: t.id, page: b.page, top: -1 };
-    const w = Math.ceil($('#sheetView').clientWidth * (devicePixelRatio || 1) / 200) * 200;   // sharp on this screen
-    img.src = `/api/sheet/${t.id}/p${b.page + 1}.png?w=${w}`;
-    $('#sheetPageN').textContent = `Page ${b.page + 1} of ${d.pages.length}`;
-  }
-  const scale = img.clientWidth / d.pages[b.page][0];
-  if (!scale) return;
-  const line = $('#sheetLine'), x = (b.x0 + (b.x1 - b.x0) * k) * scale, top = b.top * scale;
-  line.style.display = 'block'; line.style.left = x + 'px'; line.style.top = top + 'px'; line.style.height = (b.bottom - b.top) * scale + 'px';
-  if (Math.abs(sheetAt.top - top) > 2) {   // keep the line's row of music in view, a third of the way down
-    sheetAt.top = top;
-    const v = $('#sheetView'); v.scrollTo({ top: Math.max(0, top - v.clientHeight * 0.3) });
+  // the whole score, page after page, to scroll through (drawn sharp for this screen)
+  const sv = $('#sheetView'), key = ok ? t.id + ':' + d.pages.length + ':' + (d.by || 'mine') : null;
+  if (sheetShown !== key) {
+    sheetShown = key;
+    const w = Math.ceil(sv.clientWidth * (devicePixelRatio || 1) / 200) * 200;
+    sv.innerHTML = ok ? d.pages.map((p, i) => `<div class="sheetPage"><img alt="Page ${i + 1}" loading="lazy" style="aspect-ratio:${p[0]}/${p[1]}" src="/api/sheet/${t.id}/p${i + 1}.png?w=${w}"></div>`).join('') : '';
+    sv.scrollTop = 0;
   }
 }
 function applyMix() { try { if (navigator.audioSession) navigator.audioSession.type = localStorage.getItem('mix') === '1' ? 'ambient' : 'playback'; } catch {} }
