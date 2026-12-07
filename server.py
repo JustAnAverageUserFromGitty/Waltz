@@ -147,7 +147,7 @@ def login():
 @app.before_request
 def require_login():
     p = request.path
-    if not p.startswith("/api/") or p in ("/api/login", "/api/ping", "/api/control/restart"):
+    if not p.startswith("/api/") or p in ("/api/login", "/api/ping", "/api/control/restart", "/api/control/update"):
         return
     if not hmac.compare_digest(request.cookies.get("tunes", ""), TOKEN):
         return jsonify(error="login"), 401
@@ -1077,8 +1077,18 @@ def update_repo():
     return r if re.fullmatch(r"[\w.-]+/[\w.-]+", r) else ""
 
 
+update_lock = threading.Lock()
+last_changed = []
+
+
 def check_update(repo):
+    with update_lock:
+        return _check_update(repo)
+
+
+def _check_update(repo):
     import zipfile
+    last_changed.clear()
     h = {"User-Agent": "waltz-updater", "Accept": "application/vnd.github.sha"}
     if GH_TOKEN.exists():
         h["Authorization"] = "Bearer " + GH_TOKEN.read_text("utf-8").strip()
@@ -1113,6 +1123,7 @@ def check_update(repo):
             os.replace(tmp, dest)
             changed.append(rel)
     UPDATE_SHA.write_text(sha, "utf-8")
+    last_changed.extend(changed)
     if not changed:
         return False
     name, notes = version_info()
@@ -1122,6 +1133,31 @@ def check_update(repo):
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(BASE / "requirements.txt")])
     # Only the player page changed: phones pick it up on their own, nothing to restart.
     return any(not c.startswith("static/") for c in changed)
+
+
+@app.post("/api/control/update")
+def control_update():
+    """Waltz Control's "Update now": check GitHub right away. Only the PC itself can do this."""
+    if not hmac.compare_digest(request.headers.get("X-Tunes-Key", ""), CONTROL_KEY):
+        abort(403)
+    repo = update_repo()
+    if not repo:
+        return Response("  Automatic updates are off (service\\update_from.txt is missing).\n", mimetype="text/plain")
+    before = version_info()[0]
+    try:
+        restart = check_update(repo)
+    except Exception as e:
+        return Response(f"  Couldn't reach GitHub: {e}\n  Waltz keeps running as it is. Try again in a minute.\n", mimetype="text/plain")
+    name, notes = version_info()
+    if not last_changed:
+        return Response(f"  You already have the newest version: Waltz {name}.\n", mimetype="text/plain")
+    msg = f"  Installed Waltz {name}" + (f" (was {before})" if before != name else "") + ".\n"
+    if notes:
+        msg += f"  What's new: {notes}\n"
+    if restart:
+        msg += "  Restarting Waltz to finish, about 20 seconds...\n"
+        threading.Timer(1, lambda: os._exit(0)).start()
+    return Response(msg, mimetype="text/plain")
 
 
 def auto_update():

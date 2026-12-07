@@ -59,6 +59,8 @@ Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and
 Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
 - **The PC** checks every 2 minutes. When there's a new version it copies in the changed files and restarts, waiting until nobody has played music for 3 minutes. Your `data` folder and password are never touched. Each update is listed in the log (Waltz Control → 3).
 - **The iPhone** switches to the new version by itself the next time nothing is playing, and keeps your song, position and queue.
+- **To update right away:** open Waltz Control, type **U** and press Enter. It says which version you have and what's new.
+- The version number is shown in Waltz Control, in Settings → Your PC, and in the log.
 - To stop automatic updates, delete `service\update_from.txt`.
 
 ## Good to know
