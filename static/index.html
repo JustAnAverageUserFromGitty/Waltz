@@ -17,7 +17,8 @@
 html,body{background:var(--bg);color:#fff;font:15px/1.35 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 input{font:inherit;-webkit-user-select:text;user-select:text}
-#main{padding:calc(var(--st) + 14px) 16px calc(var(--sb) + 150px)}
+#main{padding:calc(var(--st) + 14px) 16px calc(var(--sb) + 150px);min-height:calc(100vh + 1px);min-height:calc(100lvh + 1px);box-sizing:border-box}
+/* every page at least a screen tall: on iPhone, the bottom bar sat too high on short pages (like Your Library) */
 h1{font-size:26px;font-weight:800;margin:6px 0 16px}
 h2{font-size:20px;font-weight:700;margin:26px 0 12px}
 .muted{color:var(--sub)}
