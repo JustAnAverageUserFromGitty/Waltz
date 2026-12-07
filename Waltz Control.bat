@@ -21,11 +21,21 @@ curl -s -f -o nul -m 3 http://127.0.0.1:8765/api/ping && (
 ) || (
   echo     Status:    NOT RUNNING
 )
+set "VER=?"
+set "VNOTE="
+if exist VERSION (
+  < VERSION (
+    set /p VER=
+    set /p VNOTE=
+  )
+)
+echo     Version:   Waltz %VER%
+if defined VNOTE echo                What's new: %VNOTE%
 echo     Address:   %ADDR%
 echo     %PWLINE%
 echo.
 echo   -----------------------------------------------
-echo     1   Restart Waltz ^(also updates yt-dlp^)
+echo     1   Restart Waltz ^(also installs any new version^)
 echo     2   Stop Waltz
 echo     3   Show the log ^(what Waltz has been doing^)
 echo     4   Open the Waltz folder

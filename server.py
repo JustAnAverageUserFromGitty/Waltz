@@ -1006,9 +1006,21 @@ def index():
     return r
 
 
+def version_info():
+    """Waltz's version number and what's new in it, from the VERSION file."""
+    try:
+        lines = (BASE / "VERSION").read_text("utf-8").splitlines()
+    except OSError:
+        lines = []
+    return (lines[0].strip() if lines else "?"), (lines[1].strip() if len(lines) > 1 else "")
+
+
 @app.get("/api/version")
 def version():
-    return jsonify(v=app_version()["v"])
+    name, notes = version_info()
+    sha = UPDATE_SHA.read_text("utf-8").strip()[:7] if UPDATE_SHA.exists() else ""
+    when = time.strftime("%b %d, %I:%M %p", time.localtime(UPDATE_SHA.stat().st_mtime)) if UPDATE_SHA.exists() else ""
+    return jsonify(v=app_version()["v"], name=name, notes=notes, build=sha, updated=when)
 
 
 @app.get("/<path:name>")
@@ -1103,7 +1115,8 @@ def check_update(repo):
     UPDATE_SHA.write_text(sha, "utf-8")
     if not changed:
         return False
-    log(f"updated to version {sha[:7]}: " + ", ".join(changed))
+    name, notes = version_info()
+    log(f"updated to Waltz {name} ({sha[:7]})" + (f" - {notes}" if notes else "") + ". Changed: " + ", ".join(changed))
     if "requirements.txt" in changed:
         import subprocess
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(BASE / "requirements.txt")])
@@ -1152,7 +1165,7 @@ if __name__ == "__main__":
     if os.environ.get("TUNES_SERVICE") == "1":
         threading.Thread(target=nightly_restart, daemon=True).start()
         threading.Thread(target=auto_update, daemon=True).start()
-        print(time.strftime("[%Y-%m-%d %H:%M] Waltz is running in the background on port ") + str(PORT), flush=True)
+        print(time.strftime("[%Y-%m-%d %H:%M] Waltz ") + version_info()[0] + " is running in the background on port " + str(PORT), flush=True)
     else:
         print("  Waltz is running. Keep this window open (your PC won't sleep while it is).")
         print("  Ctrl+C to stop.\n")

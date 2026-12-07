@@ -665,7 +665,13 @@ function render() {
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Your PC</h2>
       <div class="set"><button class="item" data-screenoff><span>Turn off the PC screen<br><span class="muted" style="font-size:12px">For bedtime: the monitors go dark and Waltz keeps running. Move the mouse to turn them back on.</span></span><span class="muted">☾</span></button></div>
-      <div class="set"><div class="item"><span>Audio quality</span><span class="muted">High · ${fmt === 'opus' ? 'Opus' : 'AAC'}</span></div></div>`;
+      <div class="set"><div class="item"><span>Audio quality</span><span class="muted">High · ${fmt === 'opus' ? 'Opus' : 'AAC'}</span></div>
+        <div class="item"><span>Version<br><span class="muted" style="font-size:12px" id="vernotes"></span></span><span class="muted" id="vername" style="white-space:nowrap;margin-left:12px">…</span></div></div>`;
+    fetch('/api/version', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
+      if (!v || !$('#vername')) return;
+      $('#vername').textContent = 'Waltz ' + v.name;
+      $('#vernotes').textContent = [v.notes, v.updated && 'Updated ' + v.updated].filter(Boolean).join(' · ');
+    }).catch(() => { $('#vername') && ($('#vername').textContent = 'PC not reachable'); });
     navigator.storage?.estimate?.().then(e => { if (e.quota) { $('#sbar') && ($('#sbar').style.width = Math.min(100, e.usage / e.quota * 100) + '%'); $('#squota') && ($('#squota').textContent = `· ${mb(e.quota - e.usage)} free for Waltz`); } });
   }
 }
