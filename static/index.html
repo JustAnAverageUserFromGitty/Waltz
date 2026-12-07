@@ -384,7 +384,9 @@ async function localImg(key) {
   const u = b ? URL.createObjectURL(b) : null;
   imgURL.set(key, u); return u;
 }
-const artSrc = t => imgURL.get(t.id + ':art') || t.art || '';
+// Video thumbnails (wide) go through the PC, which makes them square without cutting them off.
+const artURL = t => !t.art ? '' : /\/\/i\.ytimg\.com\//.test(t.art) ? '/api/art?u=' + encodeURIComponent(t.art) : t.art;
+const artSrc = t => imgURL.get(t.id + ':art') || artURL(t);
 const artFetch = t => t.art ? '/api/art?u=' + encodeURIComponent(t.art) : null;
 
 /* ================= audio format ================= */
@@ -1048,7 +1050,7 @@ async function autoplayMore() {
 }
 async function showBackdrop(t) {
   // The player shows the song's own cover art (not a still from the music video).
-  const art = imgURL.get(t.id + ':art') || await localImg(t.id + ':art') || t.art;
+  const art = imgURL.get(t.id + ':art') || await localImg(t.id + ':art') || artURL(t);
   if (queue[qi]?.id !== t.id) return;
   $('#full').classList.add('noBg');
   $('#fBg').style.backgroundImage = 'none';

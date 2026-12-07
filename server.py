@@ -343,6 +343,45 @@ def simple(title):
 LYRIC = re.compile(r"\s*[\(\[][^\)\]]*\blyrics?\b[^\)\]]*[\)\]]|\s*[-|]\s*lyrics?\s*$", re.I)
 
 
+COVERS: dict = {}
+
+
+def cover_key(title, artist):
+    return core(title), simple((artist or "").split(",")[0])
+
+
+def use_covers(uploads, songs):
+    """Give channel uploads (lyric videos, audio uploads) the song's real album cover instead of
+    a video thumbnail: from the song results when the song is there, otherwise looked up."""
+    have = {cover_key(t["title"], t["artist"]): t["art"] for t in songs if t.get("art")}
+    todo = []
+    for t in uploads:
+        k = cover_key(t["title"], t["artist"])
+        if have.get(k) or COVERS.get(k):
+            t["art"] = have.get(k) or COVERS[k]
+        elif t["kind"] in ("lyric", "audio") and k not in COVERS and len(todo) < 6:
+            todo.append((t, k))
+
+    def look(item):
+        t, k = item
+        try:
+            for r in yt.search(f"{song_name(t['title'])} {t['artist']}", filter="songs", limit=3):
+                if cover_key(r.get("title"), ", ".join(a["name"] for a in r.get("artists") or [])) == k:
+                    return big_art(r.get("thumbnails"))
+        except Exception:
+            pass
+        return ""
+    if todo:
+        futures = [(item, pool.submit(look, item)) for item in todo]
+        for (t, k), f in futures:
+            try:
+                COVERS[k] = f.result(timeout=4)
+            except Exception:
+                continue
+            if COVERS[k]:
+                t["art"] = COVERS[k]
+
+
 def core(title):
     """Just the song's name: no (feat. ...), [Remastered], - Radio Edit and so on."""
     t = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", title or "")
@@ -423,6 +462,7 @@ def search():
         have.add(t["id"]); extra.append(t)
     # lyric videos and "official audio" uploads first, music videos last
     extra.sort(key=lambda t: {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]])
+    use_covers(extra, out)
     out += extra
     f = request.args.get("f", "opus")
     queue_prefetch([t["id"] for t in out[:2]], f)    # top results: fully ready
@@ -713,21 +753,37 @@ def img_response(path):
     return send_file(path, mimetype="image/jpeg", max_age=60 * 60 * 24 * 30)
 
 
+def square_thumb(raw):
+    """A wide video thumbnail made square without cutting anything off: the whole picture in
+    the middle, on a blurred, darker copy of itself (and any black bars trimmed first)."""
+    from PIL import ImageFilter, ImageEnhance
+    im = Image.open(io.BytesIO(raw)).convert("RGB")
+    g = im.convert("L")
+    rows = [sum(g.crop((0, y, g.width, y + 1)).getdata()) / g.width for y in range(g.height)]
+    top = next((y for y, v in enumerate(rows) if v > 18), 0)
+    bottom = next((y for y in range(len(rows) - 1, -1, -1) if rows[y] > 18), g.height - 1)
+    if bottom - top > g.height * 0.4:
+        im = im.crop((0, top, im.width, bottom + 1))
+    side = max(im.size)
+    bg = im.resize((side, side)).filter(ImageFilter.GaussianBlur(side / 18))
+    bg = ImageEnhance.Brightness(bg).enhance(0.55)
+    bg.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
+    out = io.BytesIO()
+    bg.save(out, "JPEG", quality=92)
+    return out.getvalue()
+
+
 @app.get("/api/art")
 def art():
     url = request.args.get("u", "")
     if urlparse(url).hostname not in IMG_HOSTS:
         abort(400)
-    path = IMGS / ("a_" + hashlib.sha1(url.encode()).hexdigest() + ".jpg")
+    path = IMGS / ("a2_" + hashlib.sha1(url.encode()).hexdigest() + ".jpg")
     if not path.exists():
         try:
             raw = fetch(url)
-            if urlparse(url).hostname == "i.ytimg.com":   # a video thumbnail: crop it square like a cover
-                im = Image.open(io.BytesIO(raw)).convert("RGB")
-                side = min(im.size)
-                left, top = (im.width - side) // 2, (im.height - side) // 2
-                buf = io.BytesIO(); im.crop((left, top, left + side, top + side)).save(buf, "JPEG", quality=92)
-                raw = buf.getvalue()
+            if urlparse(url).hostname == "i.ytimg.com":   # a video thumbnail: show all of it, as a square cover
+                raw = square_thumb(raw)
             path.write_bytes(compress(raw, 544, 80))
         except Exception:
             abort(502)
