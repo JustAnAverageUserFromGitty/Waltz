@@ -578,32 +578,96 @@ def _get(x, k, default=None):
     return x.get(k, default) if isinstance(x, dict) else getattr(x, k, default)
 
 
+def yt_lyrics(vid):
+    """Lyrics YouTube Music has for this song, or None."""
+    bid = yt.get_watch_playlist(videoId=vid, limit=1).get("lyrics")
+    if not bid:
+        return None
+    try:
+        ly = yt.get_lyrics(bid, timestamps=True)
+    except TypeError:  # older ytmusicapi
+        ly = yt.get_lyrics(bid)
+    body, src = _get(ly, "lyrics"), _get(ly, "source") or ""
+    if isinstance(body, list) and body:
+        return {"lines": [{"t": round((_get(x, "start_time") or 0) / 1000, 2), "text": _get(x, "text") or ""} for x in body],
+                "source": src}
+    if isinstance(body, str) and body.strip():
+        return {"text": body.strip(), "source": src}
+    return None
+
+
+def song_name(title):
+    """'Havana ft. Young Thug (Lyrics)' -> 'Havana'"""
+    t = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", title or "")
+    return re.sub(r"\s+(feat\.?|ft\.?|featuring)\s.*$", "", t, flags=re.I).strip()
+
+
+def lrclib_lyrics(title, artist, dur):
+    """LRCLIB, a free public lyrics library, often with lyrics timed to the song."""
+    r = requests.get("https://lrclib.net/api/search", timeout=10, headers={"User-Agent": "Waltz music player"},
+                     params={"track_name": song_name(title), "artist_name": artist.split(",")[0].strip()})
+    if r.status_code != 200:
+        return None
+    hits = [h for h in r.json() if h.get("syncedLyrics") or h.get("plainLyrics")]
+    if not hits:
+        return None
+    # closest length first, then ones with timed lyrics
+    hits.sort(key=lambda h: (abs((h.get("duration") or 0) - dur) if dur else 0, not h.get("syncedLyrics")))
+    h = hits[0]
+    timed_ok = not dur or abs((h.get("duration") or 0) - dur) <= 4    # a different length: the timing would be off
+    if h.get("syncedLyrics") and timed_ok:
+        lines = []
+        for ln in h["syncedLyrics"].splitlines():
+            m = re.match(r"\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)", ln)
+            if m:
+                lines.append({"t": round(int(m[1]) * 60 + float(m[2]), 2), "text": m[3]})
+        if lines:
+            return {"lines": lines, "source": "Source: LRCLIB"}
+    text = h.get("plainLyrics") or re.sub(r"\[\d+:\d+(?:\.\d+)?\]\s*", "", h.get("syncedLyrics") or "")
+    return {"text": text.strip(), "source": "Source: LRCLIB"} if text.strip() else None
+
+
 @app.get("/api/lyrics/<vid>")
 def lyrics(vid):
     if not ID_RE.match(vid):
         abort(404)
+    title, artist = request.args.get("title", "")[:200], request.args.get("artist", "")[:200]
+    try:
+        dur = float(request.args.get("d") or 0)
+    except ValueError:
+        dur = 0
     path = LYRICS / f"{vid}.json"
     if path.exists():
         data = json.loads(path.read_text("utf-8"))
-        # songs with no lyrics get checked again after a week
-        if data.get("lines") or data.get("text") or time.time() - path.stat().st_mtime < 7 * 86400:
+        # songs with no lyrics get checked again after a week (or now, if the newer lookups never ran)
+        fresh = time.time() - path.stat().st_mtime < 7 * 86400 and (data.get("v") == 2 or not title)
+        if data.get("lines") or data.get("text") or fresh:
             return jsonify(data)
+    data = None
     try:
-        bid = yt.get_watch_playlist(videoId=vid, limit=1).get("lyrics")
-        data = {"none": True}
-        if bid:
-            try:
-                ly = yt.get_lyrics(bid, timestamps=True)
-            except TypeError:  # older ytmusicapi
-                ly = yt.get_lyrics(bid)
-            body, src = _get(ly, "lyrics"), _get(ly, "source") or ""
-            if isinstance(body, list) and body:
-                lines = [{"t": round((_get(x, "start_time") or 0) / 1000, 2), "text": _get(x, "text") or ""} for x in body]
-                data = {"lines": lines, "source": src}
-            elif isinstance(body, str) and body.strip():
-                data = {"text": body.strip(), "source": src}
+        data = yt_lyrics(vid)
     except Exception as e:
-        return jsonify(error=str(e)[:200]), 502
+        if not title:
+            return jsonify(error=str(e)[:200]), 502
+    # Uploads like lyric videos have no lyrics of their own on YouTube: use the real song's.
+    if not data and title:
+        try:
+            name = song_name(title)
+            for r in yt.search(f"{name} {artist}", filter="songs", limit=5):
+                if r.get("videoId") and core(r.get("title")) == core(name):
+                    data = yt_lyrics(r["videoId"])
+                    if data and data.get("lines") and dur and abs((r.get("duration_seconds") or 0) - dur) > 4:
+                        data = {"text": "\n".join(x["text"] for x in data["lines"]), "source": data.get("source", "")}
+                    break
+        except Exception:
+            pass
+    if not data and title:
+        try:
+            data = lrclib_lyrics(title, artist, dur)
+        except Exception:
+            pass
+    data = data or {"none": True}
+    data["v"] = 2
     path.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
     return jsonify(data)
 

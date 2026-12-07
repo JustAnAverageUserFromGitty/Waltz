@@ -471,7 +471,7 @@ async function doDownload(t) {
   saved.set(t.id, blob.size); savedMeta.set(t.id, { ...slim(t), at });
   const extras = [];
   if (artFetch(t)) extras.push(api(artFetch(t)).then(r => r.ok && r.blob()).then(b => b && dbPut('img', t.id + ':art', b).then(() => imgURL.delete(t.id + ':art'))).catch(() => {}));
-  extras.push(getLyrics(t.id).catch(() => {}));
+  extras.push(getLyrics(t.id, t).catch(() => {}));
   await Promise.all(extras);
   // saved on the phone: tell the PC it can delete its copy
   fetch(`/api/done/${t.id}${t.art ? '?u=' + encodeURIComponent(t.art) : ''}`, { method: 'POST' }).catch(() => {});
@@ -1107,11 +1107,13 @@ const togglePlay = () => {
 };
 /* ---------- lyrics ---------- */
 let lyr = null, lyrFor = '', lyrLine = -1;
-async function getLyrics(id) {
+async function getLyrics(id, t) {
   const have = await dbGet('lyrics', id).catch(() => null);
   if (have && (have.lines || have.text)) return have;
   if (!canStream()) return have || { offline: true };
-  const r = await api('/api/lyrics/' + id); if (!r.ok) throw new Error('lyrics');
+  // the song's name helps find lyrics for uploads that YouTube has none for (like lyric channels)
+  const q = t ? '?' + new URLSearchParams({ title: t.title || '', artist: t.artist || '', d: t.duration || 0 }) : '';
+  const r = await api('/api/lyrics/' + id + q); if (!r.ok) throw new Error('lyrics');
   const d = await r.json(); if ((d.lines || d.text) && (saved.has(id) || downloading.has(id))) dbPut('lyrics', id, d).catch(() => {});
   return d;
 }
@@ -1120,7 +1122,7 @@ async function showLyrics() {
   if (lyrFor === t.id && lyr) return paintLyrics();
   lyrFor = t.id; lyr = null; lyrLine = -1;
   pane.className = ''; pane.innerHTML = '<div class="spin"></div>';
-  try { const d = await getLyrics(t.id); if (lyrFor !== t.id) return; lyr = d; }
+  try { const d = await getLyrics(t.id, t); if (lyrFor !== t.id) return; lyr = d; }
   catch { if (lyrFor === t.id) { lyrFor = ''; pane.innerHTML = `<div class="empty">Couldn't load lyrics — is your PC on?</div>`; } return; }
   paintLyrics();
 }
