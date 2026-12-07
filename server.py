@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -841,8 +842,8 @@ def prune_cache():
     for p in list(files):
         if time.time() - p.stat().st_mtime > 2 * 86400:
             p.unlink(missing_ok=True); files.remove(p)
-    if PULSE.exists():   # beat pulses of songs not played for 3 months
-        for p in PULSE.glob("*.json"):
+    for folder in (PULSE, NOTES):   # beat pulses and notes of songs not played for 3 months
+        for p in folder.glob("*.json") if folder.exists() else []:
             if time.time() - p.stat().st_atime > 90 * 86400 and time.time() - p.stat().st_mtime > 90 * 86400:
                 p.unlink(missing_ok=True)
     total, limit = sum(p.stat().st_size for p in files), CACHE_GB * 1024 ** 3
@@ -1220,6 +1221,79 @@ def pulse(vid):
     elif vid not in pulse_jobs:
         pulse_jobs.add(vid)
         pulse_pool.submit(make_pulse, vid, src)
+    return jsonify(wait=True), 202
+
+
+# ======================= falling notes =======================
+NOTES = DATA / "notes"
+note_jobs: set = set()
+notes_setup = {"state": ""}      # "", "installing", "ready", "failed"
+
+
+def notes_ready():
+    """The note-recognition engine (onnxruntime) is installed only when first needed."""
+    if notes_setup["state"] in ("ready", "failed"):
+        return notes_setup["state"] == "ready"
+    try:
+        import onnxruntime  # noqa: F401
+        notes_setup["state"] = "ready"
+        return True
+    except ImportError:
+        pass
+    if notes_setup["state"] != "installing":
+        notes_setup["state"] = "installing"
+
+        def install():
+            log("installing the note-recognition engine (one time)...")
+            r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "onnxruntime"], capture_output=True)
+            try:
+                import importlib
+                importlib.invalidate_caches()
+                import onnxruntime  # noqa: F401
+                notes_setup["state"] = "ready"; log("note-recognition engine installed")
+            except Exception:
+                notes_setup["state"] = "failed"
+                log("couldn't install the note-recognition engine: " + (r.stderr or b"").decode(errors="replace")[-300:])
+        threading.Thread(target=install, daemon=True).start()
+    return False
+
+
+def make_notes(vid, path):
+    try:
+        import notes as nt
+        found = nt.transcribe(song_samples(path, nt.SR))
+        NOTES.mkdir(exist_ok=True)
+        tmp = NOTES / f"{vid}.tmp"
+        tmp.write_text(json.dumps({"notes": found}, separators=(",", ":")))
+        os.replace(tmp, NOTES / f"{vid}.json")
+    except Exception as e:
+        log(f"falling notes failed for {vid}: {e}")
+        NOTES.mkdir(exist_ok=True)
+        (NOTES / f"{vid}.json").write_text('{"notes":[]}')
+    finally:
+        note_jobs.discard(vid)
+
+
+@app.get("/api/notes/<vid>")
+def song_notes(vid):
+    if not ID_RE.match(vid):
+        abort(404)
+    done = NOTES / f"{vid}.json"
+    if done.exists():
+        r = make_response(done.read_bytes())
+        r.headers["Content-Type"] = "application/json"
+        r.headers["Cache-Control"] = "private, max-age=31536000"
+        return r
+    if not notes_ready():
+        if notes_setup["state"] == "failed":
+            return jsonify(notes=[], error="The PC couldn't install the note engine"), 200
+        return jsonify(wait=True, setup=True), 202
+    src = cached(vid, "webm") or cached(vid, "m4a")
+    if not src:
+        keep_copy(vid, "opus")
+    elif vid not in note_jobs:
+        note_jobs.add(vid)
+        pulse_pool.submit(make_notes, vid, src)
     return jsonify(wait=True), 202
 
 

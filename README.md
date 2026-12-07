@@ -58,6 +58,15 @@ Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and
 ## What's this song?
 On the Search page, tap **Listen** and hold your phone near music that's playing. In about 5 to 10 seconds Waltz tells you what it is, and you can play it, add it to a playlist or download it. The sound only goes to your PC, which asks Shazam's song recognition (through the free, unofficial `shazamio` library) what it is. Nothing is recorded or kept.
 
+## Beat effects and falling notes
+
+In the full player the artwork pulses and hits with the music (turn it off in Settings under
+**Beat effects**). Tap the keyboard button at the top of the player to see the song's notes fall
+onto a piano. Your PC works both out once per song, which takes a few seconds the first time. The
+first time you open the notes, the PC also installs its note reader (`onnxruntime`), which takes a
+minute or two. The notes come from Spotify's Basic Pitch model (Apache-2.0, see `models/`). They're
+clearest for piano and solo instruments and rougher for full bands and orchestras.
+
 ## Updates happen by themselves
 Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
 - **The PC** checks every 2 minutes. When there's a new version it copies in the changed files and restarts, waiting until nobody has played music for 3 minutes. Your `data` folder and password are never touched. Each update is listed in the log (Waltz Control → 3).

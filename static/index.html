@@ -139,6 +139,10 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 .one{position:absolute;font-size:9px;font-weight:800;top:9px;right:7px}
 #lyricsPane{flex:1;overflow-y:auto;margin:16px 0;display:none;scroll-behavior:smooth;-webkit-mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
 #full.ly #lyricsPane{display:block}#full.ly #fArt{display:none}#full.ly #fBg{opacity:.25}
+#notesPane{flex:1;margin:12px -24px 10px;display:none;position:relative;min-height:0}#full.nt #notesPane{display:block}#full.nt #fArt{display:none}
+#notesCv{position:absolute;inset:0;width:100%;height:100%}
+#fFrom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
+#notesMsg{position:absolute;left:24px;right:24px;top:40%;text-align:center;color:var(--sub);font-size:14px;line-height:1.5}
 #lyricsPane .ln{font-size:24px;font-weight:700;line-height:1.3;margin:0 0 14px;color:#ffffff59;transition:color .25s}
 #lyricsPane .ln.on{color:#fff}#lyricsPane.plain .ln{color:#fff;font-size:20px}
 #lyricsPane .lsrc{color:var(--sub);font-size:12px;margin:24px 0 120px}#lyricsPane .pad{height:35%}
@@ -303,13 +307,15 @@ button.offbadge{color:var(--gold2)}
     <div class="fhead">
       <button class="iconbtn" id="fClose" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></button>
       <span id="fFrom">NOW PLAYING</span>
-      <div style="display:flex"><button class="iconbtn" id="fLyrics" style="color:var(--ink)" aria-label="Lyrics"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h11M4 11h11M4 16h6"/><circle cx="17.5" cy="16.5" r="2.5"/><path d="M20 16.5V6l2-1"/></svg></button>
+      <div style="display:flex"><button class="iconbtn" id="fNotes" style="color:var(--ink)" aria-label="Falling notes"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="1.5"/><path d="M9 11v6M15 11v6"/><rect x="6" y="3" width="3" height="5" rx="1" fill="currentColor"/><rect x="14" y="5" width="3" height="4" rx="1" fill="currentColor"/></svg></button>
+      <button class="iconbtn" id="fLyrics" style="color:var(--ink)" aria-label="Lyrics"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h11M4 11h11M4 16h6"/><circle cx="17.5" cy="16.5" r="2.5"/><path d="M20 16.5V6l2-1"/></svg></button>
       <button class="iconbtn" id="fSleep" style="color:var(--ink);position:relative" aria-label="Sleep timer"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg><small id="fSleepT"></small></button>
       <button class="iconbtn" id="fQueue" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 5h14v2H3zm0 6h14v2H3zm0 6h9v2H3zm14-2 5 3-5 3z"/></svg></button></div>
     </div>
     <div id="fArt" class="cov"></div>
     <div id="queuePane"></div>
     <div id="lyricsPane"></div>
+    <div id="notesPane"><canvas id="notesCv"></canvas><div id="notesMsg"></div></div>
     <div class="frow">
       <div class="meta"><div class="t" id="fTitle"></div><div class="a" id="fArtist"></div></div>
       <button class="iconbtn" id="fDl" aria-label="Download"></button>
@@ -1203,7 +1209,7 @@ function syncLyrics(jump) {
 }
 $('#lyricsPane').onclick = e => { const l = e.target.closest('[data-ln]'); if (l && lyr?.lines) { audio.currentTime = lyr.lines[+l.dataset.ln].t; syncLyrics(true); } };
 $('#fLyrics').onclick = () => {
-  const f = $('#full'); f.classList.remove('q'); f.classList.toggle('ly');
+  const f = $('#full'); f.classList.remove('q', 'nt'); $('#fNotes').classList.remove('on'); f.classList.toggle('ly');
   $('#fLyrics').classList.toggle('on', f.classList.contains('ly'));
   if (f.classList.contains('ly')) showLyrics();
 };
@@ -1344,6 +1350,96 @@ function pulseTick(now) {
 audio.addEventListener('playing', pulseWake); audio.addEventListener('pause', pulseWake);
 document.addEventListener('visibilitychange', pulseWake);
 new MutationObserver(pulseWake).observe($('#full'), { attributes: true, attributeFilter: ['class'] });
+/* ---- falling notes ----
+   The PC works out which notes are played (once per song); here they fall onto a keyboard. Keys
+   light up while their note sounds, each note lands with a small burst, and big beats shake it. */
+const noteData = new Map();   // song id -> { notes } | { wait, setup } | { error }
+async function getNotes(id) {
+  if (noteData.has(id) && !noteData.get(id).wait) return;
+  if (noteData.get(id)?.busy) return;
+  noteData.set(id, { wait: true, busy: true });
+  for (let i = 0; i < 90 && queue[qi]?.id === id && $('#full').classList.contains('nt'); i++) {
+    try {
+      const r = await api('/api/notes/' + id), d = await r.json();
+      if (r.status === 200) { noteData.set(id, d.error ? { error: d.error } : { notes: d.notes, lo: lohi(d.notes) }); return; }
+      noteData.set(id, { wait: true, busy: true, setup: d.setup });
+    } catch { if (!canStream()) break; }
+    await new Promise(r => setTimeout(r, 4000));
+  }
+  noteData.delete(id);
+}
+function lohi(ns) {   // the keyboard: whole octaves around the notes used, at least two
+  if (!ns.length) return [48, 83];
+  let lo = Math.min(...ns.map(n => n[2])), hi = Math.max(...ns.map(n => n[2]));
+  lo -= lo % 12; hi += 11 - hi % 12;
+  while (hi - lo < 23) { lo = Math.max(21, lo - 12); if (hi - lo < 23) hi += 12; }
+  return [lo, hi];
+}
+const isBlack = p => [1, 3, 6, 8, 10].includes(p % 12);
+let notesRun = false, bursts = [];
+$('#fNotes').onclick = () => {
+  const f = $('#full'); f.classList.remove('q', 'ly'); $('#fLyrics').classList.remove('on'); f.classList.toggle('nt');
+  $('#fNotes').classList.toggle('on', f.classList.contains('nt'));
+  notesWake();
+};
+function notesWake() {
+  if (!$('#full').classList.contains('nt') || !$('#full').classList.contains('open') || document.hidden) return;
+  const t = queue[qi]; if (t) getNotes(t.id);
+  if (!notesRun) { notesRun = true; requestAnimationFrame(notesTick); }
+}
+document.addEventListener('visibilitychange', notesWake);
+audio.addEventListener('playing', notesWake);
+function notesTick(now) {
+  const f = $('#full');
+  if (!f.classList.contains('nt') || !f.classList.contains('open') || document.hidden) { notesRun = false; return; }
+  requestAnimationFrame(notesTick);
+  const cv = $('#notesCv'), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const t = queue[qi], d = t && noteData.get(t.id), msg = $('#notesMsg');
+  if (t && !d) getNotes(t.id);
+  msg.textContent = !t ? '' : !d || d.wait ? (!canStream() ? 'Needs your PC to work out the notes' : d?.setup ? 'Getting the note reader ready on your PC (one time, a minute or two)…' : 'Working out the notes…')
+    : d.error ? d.error : !d.notes.length ? 'No notes found in this song' : '';
+  if (!d?.notes?.length) return;
+  const css = getComputedStyle(document.documentElement), acc = css.getPropertyValue('--accent').trim() || '#c69b5a', acc2 = css.getPropertyValue('--gold2').trim() || '#e8c98a';
+  const [lo, hi] = d.lo, whites = []; for (let p = lo; p <= hi; p++) if (!isBlack(p)) whites.push(p);
+  const kh = Math.min(90, H * 0.2), fall = H - kh, ww = W / whites.length, bw = ww * 0.6, AHEAD = 2.6;
+  const keyX = p => { if (!isBlack(p)) return [whites.indexOf(p) * ww, ww]; return [(whites.indexOf(p - 1) + 1) * ww - bw / 2, bw]; };
+  const tNow = audio.currentTime || 0, y = at => fall * (1 - (at - tNow) / AHEAD);
+  // big beats shake everything a little
+  if (typeof shake === 'number' && shake > 0.05) g.translate((Math.random() - 0.5) * 4 * shake, (Math.random() - 0.5) * 4 * shake);
+  // guide lines at each C
+  g.fillStyle = '#ffffff0d'; for (const p of whites) if (p % 12 === 0) g.fillRect(keyX(p)[0], 0, 1, fall);
+  const ns = d.notes, on = new Map();
+  let i = 0, a = 0, b = ns.length; while (a < b) { const m = (a + b) >> 1; if (ns[m][0] < tNow - 8) a = m + 1; else b = m; } i = a;
+  for (; i < ns.length && ns[i][0] < tNow + AHEAD; i++) {
+    const [st, len, p, v] = ns[i]; if (p < lo || p > hi || st + len < tNow) continue;
+    const [x, w] = keyX(p), top = y(st + len), bot = Math.min(fall, y(st));
+    const hot = st <= tNow && tNow < st + len;
+    if (hot) on.set(p, v);
+    if (hot && tNow - st < 0.05 && !bursts.some(bb => bb.p === p && bb.st === st)) bursts.push({ p, st, x: x + w / 2, born: now, v: v / 99 });
+    g.globalAlpha = 0.45 + 0.55 * v / 99;
+    g.fillStyle = p >= 60 ? acc : acc2;
+    if (hot) { g.shadowColor = g.fillStyle; g.shadowBlur = 14; }
+    const r = Math.min(5, w / 3); g.beginPath(); g.roundRect ? g.roundRect(x + 1, top, w - 2, Math.max(4, bot - top), r) : g.rect(x + 1, top, w - 2, Math.max(4, bot - top)); g.fill();
+    g.shadowBlur = 0;
+  }
+  g.globalAlpha = 1;
+  // the keyboard
+  for (const p of whites) { const [x] = keyX(p); g.fillStyle = on.has(p) ? (p >= 60 ? acc : acc2) : '#f3ead8'; g.fillRect(x + 0.5, fall, ww - 1, kh); }
+  for (let p = lo; p <= hi; p++) if (isBlack(p)) { const [x, w] = keyX(p); g.fillStyle = on.has(p) ? (p >= 60 ? acc : acc2) : '#1f1b16'; g.fillRect(x, fall, w, kh * 0.62); }
+  g.fillStyle = acc; g.globalAlpha = 0.8; g.fillRect(0, fall - 2, W, 2); g.globalAlpha = 1;
+  // landing bursts: a quick ring and a few sparks
+  bursts = bursts.filter(bb => now - bb.born < 450);
+  for (const bb of bursts) {
+    const k = (now - bb.born) / 450, rad = 6 + 26 * k * (0.6 + bb.v);
+    g.globalAlpha = (1 - k) * 0.8; g.strokeStyle = bb.p >= 60 ? acc : acc2; g.lineWidth = 2;
+    g.beginPath(); g.arc(bb.x, fall, rad, Math.PI, 2 * Math.PI); g.stroke();
+    for (let s = 0; s < 4; s++) { const an = Math.PI * (1.15 + s * 0.23); g.beginPath(); g.moveTo(bb.x + Math.cos(an) * rad, fall + Math.sin(an) * rad); g.lineTo(bb.x + Math.cos(an) * (rad + 6), fall + Math.sin(an) * (rad + 6)); g.stroke(); }
+  }
+  g.globalAlpha = 1;
+}
 function applyMix() { try { if (navigator.audioSession) navigator.audioSession.type = localStorage.getItem('mix') === '1' ? 'ambient' : 'playback'; } catch {} }
 applyMix();
 audio.addEventListener('ended', () => {
@@ -1405,7 +1501,7 @@ $('#mPlay').onclick = e => { e.stopPropagation(); togglePlay(); };
 $('#mLike').onclick = e => { e.stopPropagation(); queue[qi] && toggleLike(queue[qi]); };
 $('#mini').onclick = () => $('#full').classList.add('open');
 $('#fClose').onclick = () => $('#full').classList.remove('open', 'q');
-$('#fQueue').onclick = () => { $('#full').classList.remove('ly'); $('#fLyrics').classList.remove('on'); $('#full').classList.toggle('q'); renderQueue(); };
+$('#fQueue').onclick = () => { $('#full').classList.remove('ly', 'nt'); $('#fLyrics').classList.remove('on'); $('#fNotes').classList.remove('on'); $('#full').classList.toggle('q'); renderQueue(); };
 $('#fLike').onclick = () => queue[qi] && toggleLike(queue[qi]);
 $('#fMore').onclick = () => queue[qi] && trackMenu(queue[qi]);
 // Where the music plays (AirPods, the car, an AirPlay speaker…). On iPhone and in Safari this opens
