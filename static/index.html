@@ -1322,6 +1322,18 @@ $('#fMore').onclick = () => queue[qi] && trackMenu(queue[qi]);
       const w = audio.webkitCurrentPlaybackTargetIsWireless; btn.classList.toggle('on', w); name.textContent = w ? 'Playing on AirPlay' : 'Devices';
     });
   } else if (!audio.setSinkId) { btn.parentElement.remove(); return; }
+  else {   // Chrome/Edge: show the name of the speaker or headphones the music is going to
+    const show = async () => {
+      try {
+        const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+        const cur = outs.find(d => d.deviceId === (audio.sinkId || 'default'));
+        if (cur?.label) name.textContent = cur.label.replace(/^Default - /, '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '');
+        else if (audio.sinkId && !cur) { await audio.setSinkId(''); name.textContent = 'Devices'; btn.classList.remove('on'); show(); }   // it was unplugged
+      } catch {}
+    };
+    navigator.mediaDevices?.addEventListener?.('devicechange', show); show();
+    btn.addEventListener('click', () => setTimeout(show, 1500));
+  }
   btn.onclick = async () => {
     if (apple) { try { audio.webkitShowPlaybackTargetPicker(); } catch { toast('Open Control Center to pick a device'); } return; }
     try {
@@ -1333,7 +1345,7 @@ $('#fMore').onclick = () => queue[qi] && trackMenu(queue[qi]);
       }
       sheetOpts('<div class="hdr"><b>Play on</b></div>', outs.filter(d => d.deviceId !== 'communications').map(d => [audio.sinkId === d.deviceId || (!audio.sinkId && d.deviceId === 'default') ? '✓' : '♪',
         d.deviceId === 'default' ? 'This computer (default)' : d.label || 'Speaker',
-        async () => { try { await audio.setSinkId(d.deviceId); const def = d.deviceId === 'default'; name.textContent = def ? 'Devices' : d.label; btn.classList.toggle('on', !def); } catch { toast("Couldn't switch to that device"); } }]));
+        async () => { try { await audio.setSinkId(d.deviceId); const def = d.deviceId === 'default'; name.textContent = d.label.replace(/^Default - /, '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '') || 'Devices'; btn.classList.toggle('on', !def); } catch { toast("Couldn't switch to that device"); } }]));
     } catch { toast("Pick a speaker in your computer's sound settings"); }
   };
 })();
