@@ -1254,6 +1254,7 @@ function updateNow() {
   const t = queue[qi]; $('#mini').classList.toggle('show', !!t); if (!t) return;
   $('#mTitle').textContent = $('#fTitle').textContent = t.title;
   $('#mArtist').textContent = $('#fArtist').textContent = t.artist;
+  notesButton();
   $('#fFrom').textContent = fromName ? 'PLAYING FROM ' + fromName.toUpperCase() : 'NOW PLAYING';
   const lk = isLiked(t.id) ? ICON.heartOn : ICON.heart; $('#mLike').innerHTML = lk; $('#fLike').innerHTML = lk; paintDl();
   document.documentElement.classList.toggle('buffering', loading);
@@ -1343,7 +1344,7 @@ function pulseTick(now) {
       const find = list => { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m][0] < idx) lo = m + 1; else hi = m; } return lo; };
       hp = find(d.h); tp = find(d.t || []); ap = find(d.a || []);
     }
-    const scored = noteData.get(queue[qi]?.id)?.src === 'score';   // a score decides what's loud
+    const nd = noteData.get(queue[qi]?.id), scored = !!nd && nd.classical !== false && !nd.error;   // classical: only its aggressive moments hit
     while (hp < d.h.length && d.h[hp][0] <= idx) {
       const [at, st] = d.h[hp++], s = st / 99;
       if (idx - at > 2 || scored) continue;          // too late to show
@@ -1392,13 +1393,14 @@ async function getNotes(id) {
   if (had && !had.wait && !had.partial || had?.busy) return;
   noteData.set(id, had?.partial ? { ...had, busy: true } : { wait: true, busy: true });
   // The PC sends the start of the song first (partial), then the rest as it reads it
-  for (let i = 0; i < 400 && queue[qi]?.id === id && ($('#full').classList.contains('nt') || beatsOn()); i++) {
+  for (let i = 0; i < 400 && queue[qi]?.id === id && (i === 0 || $('#full').classList.contains('nt') || beatsOn()); i++) {
     try {
-      const r = await api('/api/notes/' + id + '?v=2'), d = await r.json();
+      const r = await api('/api/notes/' + id + notesQuery(queue[qi])), d = await r.json();
       if (r.status === 200) {
-        noteData.set(id, d.error ? { error: d.error } : { ...d, lo: lohi(d.notes), acc: noteAccents(d.notes, d.src === 'score'), busy: !!d.partial });
-        sheetGroups.id = null;
-        if (!d.partial) { if (beatsOn()) prepNext(); return; }
+        const more = !!(d.partial || d.looking);      // the rest of the song, or its score, still to come
+        noteData.set(id, d.error ? { error: d.error } : { ...d, lo: lohi(d.notes), acc: noteAccents(d), partial: more && (d.partial || 1e9), busy: more });
+        sheetGroups.id = null; notesButton();
+        if (!more) { if (d.classical !== false) prepNext(); return; }
       } else noteData.set(id, { wait: true, busy: true, setup: d.setup });
     } catch { if (!canStream()) break; }
     await new Promise(r => setTimeout(r, i < 20 ? 1500 : 3000));
@@ -1406,12 +1408,14 @@ async function getNotes(id) {
   const now = noteData.get(id);
   if (now?.partial) noteData.set(id, { ...now, busy: false }); else noteData.delete(id);
 }
+const notesQuery = t => '?' + new URLSearchParams({ v: 2, t: t?.title || '', a: t?.artist || '', al: t?.album || '' });
 function prepNext() {
-  // once this song's notes are done, ask the PC to start on the next song's beats and notes
+  // once this song's notes are done, ask the PC to start on the next song's notes (and score)
   const n = queue[qi + 1];
   if (n && canStream() && !noteData.has(n.id) && !prepNext.asked.has(n.id)) {
     prepNext.asked.add(n.id);
-    api('/api/pulse/' + n.id + '?v=4').catch(() => {});
+    api('/api/notes/' + n.id + notesQuery(n)).catch(() => {});
+    if (beatsOn()) api('/api/pulse/' + n.id + '?v=4').catch(() => {});
   }
 }
 prepNext.asked = new Set();
@@ -1444,19 +1448,20 @@ $('#scoreFile').onchange = async e => {
     }
   } catch (err) { if (err.message !== 'login') toast("Couldn't send the file to your PC"); }
 };
-// With a score, "loud" is what the score says: MuseScore writes ff as strength 112 and fff as 126
-// (of 127), which is 87 and up here. Only those get impact frames, bursts and big glows.
-const LOUD = 85;
-const loudNote = (d, v) => d?.src !== 'score' || v >= LOUD;
-function noteAccents(ns, score) {
-  // Aggressive notes. From a score: chords marked ff or louder. Otherwise, from the notes heard:
-  // chords that are loud and full, or a note hit much harder than this song usually plays.
-  // Returns [time s, strength 0-1].
-  if (score) {
-    const out = []; let last = -9;
-    for (const n of ns) if (n[3] >= LOUD && n[0] - last > 0.15) { out.push([n[0], Math.min(1, 0.75 + (n[3] - LOUD) / 50)]); last = n[0]; }
-    return out;
-  }
+// Impact frames for classical music: only the aggressive moments. The PC works them out (hits):
+// chords the score marks ff or fff (never mf or softer) that are also played loud in the
+// recording; or, with no score, the loudest chords that jump out of what comes before them.
+// Bursts and big glows go with them.
+const loudNote = (d, t) => {
+  const h = d?.hits; if (!h) return d?.src !== 'score';
+  let lo = 0, hi = h.length; while (lo < hi) { const m = (lo + hi) >> 1; if (h[m][0] < t - 0.06) lo = m + 1; else hi = m; }
+  return lo < h.length && h[lo][0] <= t + 0.06;
+};
+function noteAccents(d) {
+  // Returns [time s, strength 0-1]
+  if (d.hits) return d.hits;
+  const ns = d.notes || [];
+  if (d.src === 'score') return [];
   const chords = [];
   for (const n of ns) { const c = chords[chords.length - 1]; if (c && n[0] - c.t < 0.05) { c.n++; c.v = Math.max(c.v, n[3]); } else chords.push({ t: n[0], n: 1, v: n[3] }); }
   if (chords.length < 4) return [];
@@ -1538,7 +1543,7 @@ function drawSheet(g, W, H, d, now) {
     let col = ink, alpha, glow = 0;
     if (age < 0) alpha = 0.14;
     else {
-      const k = Math.min(1, age / 0.7), big = loudNote(d, c.loud * 99);
+      const k = Math.min(1, age / 0.7), big = loudNote(d, c.t);
       alpha = 1 - 0.15 * k; glow = (1 - k) * (big ? 8 + 22 * c.loud : 5); col = big && k < 0.35 ? '#ffffff' : ink;
     }
     g.globalAlpha = alpha; g.fillStyle = col; g.strokeStyle = col;
@@ -1577,6 +1582,13 @@ function drawSheet(g, W, H, d, now) {
   g.globalAlpha = 0.18; g.fillStyle = pg; g.fillRect(playX - 30, trebleBottom - 6 * gap, 32, 16 * gap); g.globalAlpha = 1;
 }
 let notesRun = false, bursts = [];
+// Falling notes are for classical music: the PC says which songs are classical (and finds their scores)
+function notesButton() {
+  const t = queue[qi], d = t && noteData.get(t.id), show = !!t && canStream() && d?.classical !== false;
+  $('#fNotes').style.display = show ? '' : 'none';
+  if (!show && $('#full').classList.contains('nt')) { $('#full').classList.remove('nt'); $('#fNotes').classList.remove('on'); }
+  if (t && !d && canStream() && notesButton.asked !== t.id) { notesButton.asked = t.id; getNotes(t.id); }   // (once per song)
+}
 $('#fNotes').onclick = () => {
   const f = $('#full'); f.classList.remove('q', 'ly'); $('#fLyrics').classList.remove('on'); f.classList.toggle('nt');
   $('#fNotes').classList.toggle('on', f.classList.contains('nt'));
@@ -1602,7 +1614,8 @@ function notesTick(now) {
   msg.textContent = !t ? '' : !d || d.wait ? (!canStream() ? 'Needs your PC to work out the notes' : d?.setup ? 'Getting the note reader ready on your PC (one time, a minute or two)…' : 'Working out the notes…')
     : d.error ? d.error : d.partial && audio.currentTime > d.partial - 1 ? 'Reading this part of the song…'
     : !d.notes.length ? (d.partial ? 'Reading the song…' : 'No notes found in this song') : '';
-  $('#notesSrc').textContent = d?.src === 'score' ? `From your score · ${Math.round((d.match || 0) * 100)}% match` : d?.notes ? 'Notes your PC heard' : '';
+  $('#notesSrc').textContent = d?.src === 'score' ? `${d.by ? 'Score from ' + d.by : 'From your score'} · ${Math.round((d.match || 0) * 100)}% match`
+    : d?.looking ? 'Notes your PC heard · looking for the score…' : d?.notes ? 'Notes your PC heard' : '';
   if (!d?.notes?.length) return;
   if (notesMode() === 'sheet') return drawSheet(g, W, H, d, now);
   const css = getComputedStyle(document.documentElement), acc = css.getPropertyValue('--accent').trim() || '#c69b5a', acc2 = css.getPropertyValue('--gold2').trim() || '#e8c98a';
@@ -1621,7 +1634,7 @@ function notesTick(now) {
     const [x, w] = keyX(p), top = y(st + len), bot = Math.min(fall, y(st));
     const hot = st <= tNow && tNow < st + len;
     if (hot) on.set(p, v);
-    if (hot && tNow - st < 0.05 && loudNote(d, v) && !bursts.some(bb => bb.p === p && bb.st === st)) bursts.push({ p, st, x: x + w / 2, born: now, v: v / 99 });
+    if (hot && tNow - st < 0.05 && loudNote(d, st) && !bursts.some(bb => bb.p === p && bb.st === st)) bursts.push({ p, st, x: x + w / 2, born: now, v: v / 99 });
     g.globalAlpha = 0.45 + 0.55 * v / 99;
     g.fillStyle = p >= 60 ? acc : acc2;
     if (hot) { g.shadowColor = g.fillStyle; g.shadowBlur = 14; }

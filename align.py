@@ -110,4 +110,55 @@ def align(score, x, sr, heard=None):
         out.append([round(a, 3), round(max(0.05, b - a), 3), p, int(v / 127 * 99), tr])
     out.sort()
     bars = [round(to_rec(t), 3) for t in score["bars"] if t <= end]
-    return {"notes": out, "bars": bars, "key": score["key"], "hands": score["tracks"] >= 2, "match": round(match, 3)}
+    return {"notes": out, "bars": bars, "key": score["key"], "hands": score["tracks"] >= 2, "match": round(match, 3),
+            "hits": impacts(out, x, sr)}
+
+
+FF = 100    # MIDI loudness of ff: MuseScore writes f 96, ff 112, fff 126; LilyPond f 95, ff 101, fff 107
+
+
+def impacts(notes, x, sr, marked=None):
+    """Which moments get an impact frame: the aggressive chords. notes: lined-up score notes
+    [start s, length s, MIDI note, loudness 0-99, ...]. Returns [[time s, strength 0-1]].
+
+    A chord counts when the score marks it ff or louder (or accents it that hard) AND the
+    recording really is loud there. A score with no loudness marks at all leaves it to the
+    recording: the loudest chords that jump out of what comes before them."""
+    hop = max(1, sr // 100)                                       # loudness 100 times a second
+    m = len(x) // hop
+    if not notes or m < 10:
+        return []
+    rms = np.sqrt(np.mean(x[:m * hop].reshape(m, hop).astype(np.float64) ** 2, axis=1))
+    db = 20 * np.log10(rms + 1e-6)
+    peak = np.percentile(db[db > db.max() - 60], 97)              # the recording's loud level
+    loud_at = lambda t: db[int(t * 100) + np.arange(-2, 16)].max() if 2 <= t * 100 < m - 16 else -99.0
+    context = lambda t: np.median(db[max(0, int(t * 100) - 300):max(1, int(t * 100) - 10)]) if t * 100 > 20 else -99.0
+
+    chords, cur = [], []
+    for n in sorted(notes):
+        if cur and n[0] - cur[0][0] > 0.05:
+            chords.append(cur); cur = []
+        cur.append(n)
+    if cur:
+        chords.append(cur)
+    ff = FF / 127 * 99
+    levels = {n[3] for n in notes}
+    if marked is None:
+        marked = len(levels) >= 3                                  # the score has loudness marks
+    if not marked:   # only the loudest tenth of the chords can count
+        top = np.percentile([loud_at(ch[0][0]) for ch in chords], 90)
+    out, last = [], -9.0
+    for ch in chords:
+        t, v = ch[0][0], max(n[3] for n in ch)
+        rel = loud_at(t) - peak                                    # 0 = as loud as the recording gets
+        if marked:
+            hit = v >= ff - 0.5 and rel > -6                       # (and played loud: not an accent in an mf part)
+            big = len(ch) >= 3 or t - last > 0.6                   # a full chord, or after a gap
+        else:   # it stands out: among the loudest, and well above the last few seconds
+            hit = rel > -4 and loud_at(t) >= top and loud_at(t) - context(t) > 6
+            big = True
+        if hit and big and t - last >= 0.25:
+            s = 0.75 + 0.25 * min(1, max(0, (v - ff) / 20)) if marked else 0.8
+            out.append([round(t, 3), round(min(1.0, s + max(-0.2, min(0.0, rel / 40))), 2)])
+            last = t
+    return out

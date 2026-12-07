@@ -1250,7 +1250,6 @@ def make_pulse(vid, path):
         (PULSE / f"{vid}.json").write_text('{"fps":30,"e":[],"h":[]}')
     finally:
         pulse_jobs.discard(vid)
-    start_notes(vid, path)       # (normally already under way)
 
 
 @app.get("/api/pulse/<vid>")
@@ -1270,7 +1269,6 @@ def pulse(vid):
         if vid not in pulse_jobs:
             pulse_jobs.add(vid)
             pulse_pool.submit(make_pulse, vid, src)
-        start_notes(vid, src)       # notes at the same time, so aggressive notes are known sooner
     return jsonify(wait=True), 202
 
 
@@ -1310,6 +1308,19 @@ def start_notes(vid, path):
         note_pool.submit(make_notes, vid, path)
 
 
+# Falling notes are for classical music only. The app says what each song is (title, artist,
+# album); a classical piece then gets its notes, and its real score when the free Mutopia library
+# has it (classical/). Other songs get no notes, so the PC does no work for them.
+song_meta: dict = {}         # vid -> (title, artist, album)
+MUTOPIA = DATA / "mutopia"   # the score files downloaded from it, kept
+
+
+def is_classical(vid):
+    import classical
+    meta = song_meta.get(vid)
+    return meta is None or classical.is_classical(*meta)
+
+
 def make_notes(vid, path):
     NOTES.mkdir(exist_ok=True)
     part = NOTES / f"{vid}.part"
@@ -1319,10 +1330,20 @@ def make_notes(vid, path):
         tmp.write_text(json.dumps(d, separators=(",", ":")))
         os.replace(tmp, f)
     try:
+        import align
         import notes as nt
+        x = song_samples(path, nt.SR)
         # the start of the song is saved first, so the notes show while the rest is read
-        found = nt.transcribe(song_samples(path, nt.SR), lambda ns, upto: save(part, {"notes": ns, "partial": upto}))
-        save(NOTES / f"{vid}.json", {"notes": found})
+        found = nt.transcribe(x, lambda ns, upto: save(part, {"notes": ns, "partial": upto}))
+        heard = {"notes": found, "hits": align.impacts(found, x, nt.SR, marked=False)}
+        look = vid in song_meta and not (SCORES / f"{vid}.json").exists() and not (SCORES / f"{vid}.auto").exists()
+        save(NOTES / f"{vid}.json", {**heard, "looking": True} if look else heard)
+        part.unlink(missing_ok=True)
+        if look:
+            try:
+                find_score(vid, x, nt.SR, found)
+            finally:
+                save(NOTES / f"{vid}.json", heard)
     except Exception as e:
         log(f"falling notes failed for {vid}: {e}")
         (NOTES / f"{vid}.json").write_text('{"notes":[]}')
@@ -1331,17 +1352,102 @@ def make_notes(vid, path):
         note_jobs.discard(vid)
 
 
+def find_score(vid, x, sr, heard):
+    """Looks for this piece in the Mutopia library; the best fitting score that really matches
+    the recording becomes the song's score, as if you had picked it yourself."""
+    import align
+    import classical
+    import midi
+    title, artist, album = song_meta[vid]
+    best, reached, tried = None, False, 0
+    for _, piece in classical.find(title, artist, album):
+        try:
+            files = classical.midis(piece, MUTOPIA)
+            reached = True
+        except Exception as e:
+            log(f"couldn't get the score {piece['p']} from Mutopia: {e}")
+            continue
+        for name, raw in files[:6]:                      # (a piece may have a file per movement)
+            if tried >= 8:
+                break
+            try:
+                score = midi.read(raw)
+            except Exception:
+                continue
+            tried += 1
+            out = align.align(score, x, sr, heard)
+            if not best or out["match"] > best[0]["match"]:
+                best = (out, piece, name)
+    if not reached and classical.find(title, artist, album):
+        return                                            # (offline: try again another time)
+    found = best and best[0]["match"] >= 0.6              # a wrong piece matches ~0.3, the right one ~0.9
+    SCORES.mkdir(exist_ok=True)
+    if found and not (SCORES / f"{vid}.json").exists():  # (unless you picked one meanwhile)
+        out, piece, name = best
+        out.update(src="score", by="Mutopia", title=piece["t"], composer=piece["n"],
+                   link=classical.index()["source"] + piece["p"] + "/")
+        tmp = SCORES / f"{vid}.tmp"
+        tmp.write_text(json.dumps(out, separators=(",", ":")))
+        os.replace(tmp, SCORES / f"{vid}.json")
+        log(f"score from Mutopia for {title}: {piece['p']} {name} (match {out['match']:.0%})")
+    (SCORES / f"{vid}.auto").write_text(json.dumps({"found": piece["p"] if found else None,
+                                                     "match": best[0]["match"] if best else None}))
+
+
+def look_up_score(vid, path):
+    """For a song whose notes were read before (or when Mutopia couldn't be reached then)."""
+    try:
+        import align
+        import notes as nt
+        done = NOTES / f"{vid}.json"
+        heard = json.loads(done.read_text())
+        x = song_samples(path, nt.SR)
+        if "hits" not in heard:
+            heard["hits"] = align.impacts(heard.get("notes") or [], x, nt.SR, marked=False)
+        heard.pop("looking", None)
+        try:
+            find_score(vid, x, nt.SR, heard.get("notes") or [])
+        finally:
+            tmp = NOTES / f"{vid}.tmp"
+            tmp.write_text(json.dumps(heard, separators=(",", ":")))
+            os.replace(tmp, done)
+    except Exception as e:
+        log(f"score lookup failed for {vid}: {e}")
+    finally:
+        note_jobs.discard(vid)
+        score_looked[vid] = time.time()
+
+
+score_looked: dict = {}      # vid -> when its score was last looked for (when it found nothing to keep)
+
+
 @app.get("/api/notes/<vid>")
 def song_notes(vid):
     if not ID_RE.match(vid):
         abort(404)
+    if request.args.get("t"):
+        song_meta[vid] = (request.args.get("t", "")[:300], request.args.get("a", "")[:300], request.args.get("al", "")[:300])
     done = NOTES / f"{vid}.json"
-    for f in (SCORES / f"{vid}.json", done):     # a score you gave it wins over the notes it heard
+    if (vid in song_meta and done.exists() and not (SCORES / f"{vid}.json").exists() and not (SCORES / f"{vid}.auto").exists()
+            and vid not in note_jobs and time.time() - score_looked.get(vid, 0) > 3600 and is_classical(vid)):
+        src = cached(vid, "webm") or cached(vid, "m4a")
+        if src:                                  # read before: look for its score now
+            note_jobs.add(vid)
+            note_pool.submit(look_up_score, vid, src)
+    if vid in note_jobs and done.exists() and not (SCORES / f"{vid}.json").exists():
+        d = json.loads(done.read_text())
+        d["looking"] = True
+        r = jsonify(d)
+        r.headers["Cache-Control"] = "no-store"
+        return r
+    for f in (SCORES / f"{vid}.json", done):     # a score (yours, or found) wins over the notes it heard
         if f.exists():
             r = make_response(f.read_bytes())
             r.headers["Content-Type"] = "application/json"
             r.headers["Cache-Control"] = "no-cache"
             return r
+    if not is_classical(vid):
+        return jsonify(notes=[], classical=False)
     notes_ready()
     src = cached(vid, "webm") or cached(vid, "m4a")
     if not src:
