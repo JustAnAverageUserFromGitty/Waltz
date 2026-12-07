@@ -343,6 +343,13 @@ def simple(title):
 LYRIC = re.compile(r"\s*[\(\[][^\)\]]*\blyrics?\b[^\)\]]*[\)\]]|\s*[-|]\s*lyrics?\s*$", re.I)
 
 
+def core(title):
+    """Just the song's name: no (feat. ...), [Remastered], - Radio Edit and so on."""
+    t = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", title or "")
+    t = re.sub(r"\s+(feat\.?|ft\.?|featuring|with)\s.*$", "", t, flags=re.I)
+    return simple(t)
+
+
 def search_videos(q):
     """Music uploaded by YouTube channels: creators' own songs, plus other people's
     uploads like lyric videos, sped up / slowed versions, covers and remixes."""
@@ -354,6 +361,16 @@ def search_videos(q):
         channel = re.sub(r"\s*(- Topic|VEVO)$", "", t["artist"] or "").strip()
         raw = t["title"]
         lyric = bool(LYRIC.search(raw)) or bool(re.search(r"\blyric video\b", raw, re.I))
+        # What kind of upload: a music video can have skits, intros and sound effects in it;
+        # lyric videos and "official audio" uploads are just the song.
+        if lyric:
+            kind = "lyric"
+        elif re.search(r"\baudio\b", raw, re.I):
+            kind = "audio"
+        elif r.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" or re.search(r"\b(official (music )?video|music video|MV)\b", raw, re.I):
+            kind = "video"
+        else:
+            kind = ""
         title = LYRIC.sub("", JUNK.sub("", raw)).strip(" -|") or raw
         artist, via = channel, ""
         # "Artist - Song": the artist is whoever is named, the uploader is the channel
@@ -363,8 +380,8 @@ def search_videos(q):
                 artist, title = a, b
                 if channel and simple(a) != simple(channel):
                     via = channel
-        tags = (["Lyric video"] if lyric else []) + ([f"via {via}"] if via else [])
-        t.update(title=title, artist=artist, album=" · ".join(tags), channel=True, via=bool(via) or lyric)
+        tags = (["Lyric video"] if lyric else ["Audio"] if kind == "audio" else []) + ([f"via {via}"] if via else [])
+        t.update(title=title, artist=artist, album=" · ".join(tags), channel=True, via=bool(via) or lyric, kind=kind)
         out.append(t)
     return out
 
@@ -391,10 +408,22 @@ def search():
         return jsonify(error=err), 502
     have = {t["id"] for t in out}
     names = {(simple(t["title"]), simple(t["artist"].split(",")[0])) for t in out}
+    cores = {core(t["title"]) for t in out}
+    extra = []
     for t in more:
-        # an official video of a song already listed is left out; other people's versions stay
-        if t["id"] not in have and (t["via"] or (simple(t["title"]), simple(t["artist"])) not in names):
-            have.add(t["id"]); out.append(t)
+        if t["id"] in have:
+            continue
+        # A music video of a song that's already listed is left out: the song itself is the
+        # clean version (videos often have intros, skits or sound effects). Other people's
+        # versions, like lyric videos and covers, stay.
+        if t["kind"] == "video" and core(t["title"]) in cores:
+            continue
+        if not t["via"] and (simple(t["title"]), simple(t["artist"])) in names:
+            continue
+        have.add(t["id"]); extra.append(t)
+    # lyric videos and "official audio" uploads first, music videos last
+    extra.sort(key=lambda t: {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]])
+    out += extra
     f = request.args.get("f", "opus")
     queue_prefetch([t["id"] for t in out[:2]], f)    # top results: fully ready
     queue_resolve([t["id"] for t in out[2:10]], f)   # the next ones: links ready, so they start fast too

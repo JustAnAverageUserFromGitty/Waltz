@@ -587,7 +587,7 @@ function rows(tracks, key, edit) {
   return tracks.map((t, i) => `<div class="row ${off && !saved.has(t.id) ? 'off' : ''}" data-list="${key}" data-i="${i}">
     <div class="cov" style="background-image:url('${artSrc(t)}')"></div>
     <div class="meta"><div class="t ${cur === t.id ? 'playing' : ''}">${esc(t.title)}</div>
-    <div class="a">${mark(t.id)}<span>${esc(t.artist)}${/^(Lyric video|via )/.test(t.album || '') ? ' · ' + esc(t.album) : ''}</span></div></div>
+    <div class="a">${mark(t.id)}<span>${esc(t.artist)}${/^(Lyric video|Audio|via )/.test(t.album || '') ? ' · ' + esc(t.album) : ''}</span></div></div>
     ${edit ? '<span class="grip" data-grip>≡</span>' : '<button class="more" data-more>⋯</button>'}</div>`).join('');
 }
 function plRows(pl) {
