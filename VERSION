@@ -1,2 +1,2 @@
-2.11
-Use a real score: pick a MIDI (e.g. from MuseScore) and it lines up with the recording
+2.12
+With a score, impact frames only on ff/fff; removed the lines through the notes
