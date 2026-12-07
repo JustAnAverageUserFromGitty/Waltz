@@ -436,7 +436,11 @@ def search_videos(q):
                 if channel and simple(a) != simple(channel):
                     via = channel
         tags = (["Lyric video"] if lyric else ["Audio"] if kind == "audio" else []) + ([f"via {via}"] if via else [])
-        t.update(title=title, artist=artist, album=" · ".join(tags), channel=True, via=bool(via) or lyric, kind=kind)
+        # official: the artist's own upload (their channel, VEVO, an official music video)
+        official = r.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" or bool(re.search(r"(- Topic|VEVO)$", t["artist"] or "")) \
+            or (not via and not lyric and not re.search(r"\b(cover|remix|sped up|slowed|nightcore|reverb|8d|karaoke|instrumental)\b", raw, re.I))
+        t.update(title=title, artist=artist, album=" · ".join(tags), channel=True, via=bool(via) or lyric, kind=kind,
+                 official=official, uploader=channel, raw=raw)
         out.append(t)
     return out
 
@@ -449,6 +453,9 @@ def search():
     # Songs from YouTube Music's catalog, plus uploads from YouTube channels, for music
     # that isn't in the catalog (fan albums, YouTubers' songs, covers, remixes...).
     vids = pool.submit(search_videos, q)
+    import classical
+    # classical: videos with the sheet music moving along with the recording come first
+    scored = pool.submit(search_videos, q + " score") if classical.is_classical(q) else None
     try:
         res = yt.search(q, filter="songs", limit=30)
     except Exception as e:
@@ -476,10 +483,36 @@ def search():
         if not t["via"] and (simple(t["title"]), simple(t["artist"])) in names:
             continue
         have.add(t["id"]); extra.append(t)
-    # lyric videos and "official audio" uploads first, music videos last
-    extra.sort(key=lambda t: {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]])
+    # the artists' own uploads first; then lyric videos and "official audio" uploads, music videos last
+    extra.sort(key=lambda t: (not t["official"], {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]]))
     use_covers(extra, out)
     out += extra
+    if scored:
+        try:
+            sv = scored.result(timeout=12)
+        except Exception:
+            sv = []
+        top, seen = [], set()
+        for t in sv + more:
+            if t["id"] in seen or not classical.score_video(t["raw"], t["uploader"]) or t["duration"] < 60:
+                continue
+            seen.add(t["id"])
+            title = re.sub(r"\s*[\(\[][^\)\]]*\b(score|sheet music)\b[^\)\]]*[\)\]]", "", t["title"], flags=re.I)
+            title = re.sub(r"\s*[-|]?\s*\b(with|w/)\s+(the\s+)?(full\s+)?score\b.*$", "", title, flags=re.I).strip(" -|") or t["title"]
+            if ":" in title and t["artist"] == t["uploader"]:            # "Composer: Piece"
+                a, b = (x.strip() for x in title.split(":", 1))
+                if a and b and classical.is_classical(a):
+                    t["artist"], title = a, b
+            t.update(title=title, kind="score", album="Score video · " + (t["uploader"] or "YouTube"))
+            top.append(t)
+        # the well-known score channels before anyone else's, and no more than 4
+        top.sort(key=lambda t: re.sub(r"\s*-\s*topic$", "", classical.plain(t["uploader"])).strip() not in classical.SCORE_CHANNELS)
+        top = top[:4]
+        ids = {t["id"] for t in top}
+        out = top + [t for t in out if t["id"] not in ids]
+    for t in out:
+        for k in ("raw", "uploader", "official"):
+            t.pop(k, None)
     f = request.args.get("f", "opus")
     queue_prefetch([t["id"] for t in out[:2]], f)    # top results: fully ready
     queue_resolve([t["id"] for t in out[2:10]], f)   # the next ones: links ready, so they start fast too
@@ -1350,6 +1383,38 @@ def mutopia_score(title, artist, album, duration):
                      "link": classical.index()["source"] + piece["p"] + "/"}
 
 
+SCORE_VIDEO = "bv*[vcodec^=avc1][height<=720][ext=mp4]/bv*[height<=720][ext=mp4]/bv*[vcodec^=avc1][ext=mp4]"
+
+
+def is_score_video(vid):
+    return (song_meta.get(vid) or ("", "", ""))[2].startswith("Score video") and not (SHEETS / f"{vid}.pdf").exists()
+
+
+def get_score_video(vid):
+    """A score video: just its picture (the sound is the song itself), kept as
+    data/sheets/<vid>/score.mp4, sharp enough to read (720p) and small."""
+    import shutil as sh
+    folder = SHEETS / vid
+    album = song_meta.get(vid, ("", "", "", 0))[2]
+    try:
+        sh.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": SCORE_VIDEO,
+                "outtmpl": str(folder / "dl.%(ext)s")}
+        with yt_dlp.YoutubeDL(opts) as y:
+            y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+        got = folder / "dl.mp4"
+        if not got.exists() or got.stat().st_size < 10000:
+            raise RuntimeError("no video")
+        os.replace(got, folder / "score.mp4")
+        out = {"video": True, "by": album.split("·", 1)[1].strip() if "·" in album else ""}
+        (SHEETS / f"{vid}.json").write_text(json.dumps(out))
+        log(f"score video for {vid}: {(folder / 'score.mp4').stat().st_size / 1e6:.1f} MB")
+    except Exception as e:
+        log(f"score video for {vid} failed: {e}")
+        (SHEETS / f"{vid}.json").write_text(json.dumps({"error": "Couldn't get the score video for this one"}))
+
+
 def build_sheet(vid):
     """Makes data/sheets/<vid>.json and the page pictures in data/sheets/<vid>/."""
     import shutil as sh
@@ -1358,6 +1423,9 @@ def build_sheet(vid):
     folder = SHEETS / vid
     try:
         mine = SHEETS / f"{vid}.pdf"
+        if is_score_video(vid):
+            get_score_video(vid)
+            return
         if mine.exists():
             pdf, sc, info = mine, None, {"by": None}
             mid = SHEETS / f"{vid}.mid"                     # (from MuseScore: the bar timings)
@@ -1414,7 +1482,7 @@ def song_sheet(vid):
         song_meta[vid] = (request.args.get("t", "")[:300], request.args.get("a", "")[:300],
                           request.args.get("al", "")[:300], dur)
     done, mine = SHEETS / f"{vid}.json", SHEETS / f"{vid}.pdf"
-    if not mine.exists() and vid in song_meta and not classical.is_classical(*song_meta[vid][:3]):
+    if not mine.exists() and vid in song_meta and not is_score_video(vid) and not classical.is_classical(*song_meta[vid][:3]):
         return jsonify(classical=False)
     if done.exists() and vid not in sheet_jobs:
         d = json.loads(done.read_text())
@@ -1445,6 +1513,15 @@ def sheet_page(vid, n):
     r.headers["Content-Type"] = "image/png"
     r.headers["Cache-Control"] = "private, max-age=86400"
     return r
+
+
+@app.get("/api/sheet/<vid>/video.mp4")
+def sheet_video(vid):
+    """A score video's picture (the phone plays it in step with the song)."""
+    p = SHEETS / vid / "score.mp4"
+    if not ID_RE.match(vid) or not p.exists():
+        abort(404)
+    return send_file(p, mimetype="video/mp4", conditional=True)
 
 
 def find_musescore():

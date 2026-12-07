@@ -75,6 +75,17 @@ and the MIDI file for how long each bar lasts. It finds the bars on the pages (`
 spreads the score over the music in the recording. Performers speed up and slow down, so the line
 can be a little ahead or behind in places. The PC gets the next song in your queue ready ahead of time.
 
+### Score videos
+
+When you search for a classical piece, videos that show the printed score moving along with the
+recording come first, under **With the sheet music** (from channels such as incipitsify, gerubach and
+Score Follower, or videos titled "with score"). Play one and the note button shows the video's picture,
+kept in step with the music: the score and the recording always match. The PC downloads just the
+picture (720p) once.
+
+Other search results put the official versions first: songs from YouTube Music's catalogue, then
+the artists' own uploads (their channel, VEVO, official videos), then everyone else's.
+
 ### Use your own sheet music
 
 If Mutopia doesn't have the piece, or you'd like a different edition, tap **Score…** and pick its

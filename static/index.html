@@ -140,6 +140,7 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 #lyricsPane{flex:1;overflow-y:auto;margin:16px 0;display:none;scroll-behavior:smooth;-webkit-mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
 #full.ly #lyricsPane{display:block}#full.ly #fArt{display:none}#full.ly #fBg{opacity:.25}
 #notesPane{flex:1;margin:12px -24px 10px;display:none;position:relative;min-height:0}#full.nt #notesPane{display:block}#full.nt #fArt{display:none}
+#sheetVid{position:absolute;left:12px;top:56px;width:calc(100% - 24px);height:calc(100% - 56px);object-fit:contain;display:none;border-radius:10px;background:#fff}
 #sheetView{position:absolute;inset:56px 12px 0;overflow-y:auto;border-radius:10px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
 #sheetPage{position:relative;background:#fff;border-radius:10px;overflow:hidden}
 #sheetPage img{display:block;width:100%;height:auto}
@@ -321,7 +322,7 @@ button.offbadge{color:var(--gold2)}
     <div id="fArt" class="cov"></div>
     <div id="queuePane"></div>
     <div id="lyricsPane"></div>
-    <div id="notesPane"><div id="sheetView"><div id="sheetPage"><img id="sheetImg" alt=""><div id="sheetLine"></div></div></div><div id="notesMsg"></div><div id="sheetPageN"></div>
+    <div id="notesPane"><div id="sheetView"><div id="sheetPage"><img id="sheetImg" alt=""><div id="sheetLine"></div></div></div><video id="sheetVid" muted playsinline preload="auto"></video><div id="notesMsg"></div><div id="sheetPageN"></div>
       <button id="notesScore">Score…</button><div id="notesSrc"></div>
       <input type="file" id="scoreFile" accept=".pdf,application/pdf,.mscz,.mscx,.mxl,.musicxml,.xml" hidden></div>
     <div class="frow">
@@ -664,7 +665,7 @@ function rows(tracks, key, edit, head) {
   return tracks.map((t, i) => `${head ? head(t, i) : ''}<div class="row ${off && !saved.has(t.id) ? 'off' : ''}" data-list="${key}" data-i="${i}">
     <div class="cov" style="background-image:url('${artSrc(t)}')"></div>
     <div class="meta"><div class="t ${cur === t.id ? 'playing' : ''}">${esc(t.title)}</div>
-    <div class="a">${mark(t.id)}<span>${esc(t.artist)}${/^(Lyric video|Audio|via )/.test(t.album || '') ? ' · ' + esc(t.album) : ''}</span></div></div>
+    <div class="a">${mark(t.id)}<span>${esc(t.artist)}${/^(Lyric video|Audio|via |Score video)/.test(t.album || '') ? ' · ' + esc(t.album) : ''}</span></div></div>
     ${edit ? '<span class="grip" data-grip>≡</span>' : '<button class="more" data-more>⋯</button>'}</div>`).join('');
 }
 function plRows(pl) {
@@ -817,13 +818,15 @@ function renderResults() {
     return;
   }
   el.onclick = null;
-  const songs = search.results.filter(t => !t.channel), chans = search.results.filter(t => t.channel);
+  const songs = search.results.filter(t => !t.channel), chans = search.results.filter(t => t.channel && t.kind !== 'score');
+  const scores = search.results.filter(t => t.kind === 'score');   // classical: the sheet music moves along, first
+  const scorePart = scores.length ? `<h2 class="chhead">With the sheet music</h2>` + rows(scores, 'searchs') : '';
   // Searched for a channel by name (e.g. "jschlatt christmas")? Show its uploads first.
   const q = search.q.toLowerCase(), named = a => a && q.includes(a.toLowerCase().split(',')[0].trim());
   const chFirst = chans.some(t => named(t.artist)) && !songs.some(t => named(t.artist));
   const chPart = chans.length ? `<h2 class="chhead">YouTube channels &amp; lyric videos</h2>` + rows(chans, 'searchc') : '';
-  const songPart = songs.length ? (chFirst ? `<h2 class="chhead">Songs</h2>` : '') + rows(songs, 'search') : '';
-  el.innerHTML = '<div style="height:10px"></div>' + ((chFirst ? chPart + songPart : songPart + chPart) || '<div class="empty">No results</div>');
+  const songPart = songs.length ? (chFirst || scores.length ? `<h2 class="chhead">Songs</h2>` : '') + rows(songs, 'search') : '';
+  el.innerHTML = '<div style="height:10px"></div>' + ((scorePart + (chFirst ? chPart + songPart : songPart + chPart)) || '<div class="empty">No results</div>');
 }
 function recentSearches() { try { return JSON.parse(localStorage.getItem('searches')) || []; } catch { return []; } }
 function rememberSearch(q) {
@@ -935,7 +938,7 @@ $('#main').addEventListener('click', e => {
   const key = row.dataset.list, list = lists[key], i = +row.dataset.i;
   if (t.closest('[data-more]')) return trackMenu(list[i], key === 'pl' ? view.id : null);
   if (!canStream() && !saved.has(list[i].id)) return toast(navigator.onLine ? "Not downloaded, and your PC is off" : "Not downloaded — you're offline");
-  if (key === 'search' || key === 'searchc') return playList([list[i]], 0, false, 'Search');
+  if (key === 'search' || key === 'searchc' || key === 'searchs') return playList([list[i]], 0, false, 'Search');
   playList(list, i, shuffle, key === 'pl' ? getPl(view.id).name : listNames[key] || '');
 });
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => go({ name: b.dataset.tab }));
@@ -1446,10 +1449,23 @@ audio.addEventListener('playing', notesWake);
 audio.addEventListener('seeked', () => { sheetAt.top = -1; });
 function notesTick() {
   const f = $('#full');
-  if (!f.classList.contains('nt') || !f.classList.contains('open') || document.hidden) { notesRun = false; return; }
+  const v = $('#sheetVid');
+  if (!f.classList.contains('nt') || !f.classList.contains('open') || document.hidden) { notesRun = false; if (!v.paused) v.pause(); return; }
   requestAnimationFrame(notesTick);
   const t = queue[qi], d = t && noteData.get(t.id), ok = !!d?.bars?.length;
   if (t && !d) getNotes(t.id);
+  if (d?.video) {   // a score video: its picture, kept in step with the song (which is its own sound)
+    $('#sheetView').style.visibility = 'hidden'; $('#notesMsg').textContent = ''; $('#sheetPageN').textContent = '';
+    $('#notesSrc').textContent = 'Score video' + (d.by ? ' · ' + d.by : '');
+    if (v.dataset.id !== t.id) { v.dataset.id = t.id; v.src = `/api/sheet/${t.id}/video.mp4`; }
+    v.style.display = 'block';
+    const now = audio.currentTime || 0;
+    if (v.playbackRate !== audio.playbackRate) v.playbackRate = audio.playbackRate;
+    if (v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - now) > 0.25) v.currentTime = now;
+    if (audio.paused && !v.paused) v.pause(); else if (!audio.paused && v.paused && v.readyState >= 2) v.play().catch(() => {});
+    return;
+  }
+  if (v.style.display !== 'none') { v.style.display = 'none'; v.pause(); v.removeAttribute('src'); v.load(); delete v.dataset.id; }
   $('#notesMsg').textContent = !t ? '' : !d || d.wait ? (canStream() ? 'Getting the sheet music…' : 'Needs your PC for the sheet music')
     : d.error ? d.error : d.none ? "The free score library (Mutopia) doesn't have this piece. Tap Score… to use your own PDF." : '';
   $('#notesSrc').textContent = ok ? (d.by ? `Score from ${d.by}${d.title ? ' · ' + d.title : ''}` : 'Your sheet music') : '';

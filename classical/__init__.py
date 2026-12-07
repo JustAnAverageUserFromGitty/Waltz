@@ -198,6 +198,21 @@ def pdf(piece, midi_name, cache_dir, fetch=None):
     return data
 
 
+# YouTube channels that post classical recordings with the printed score moving along with them
+SCORE_CHANNELS = {"incipitsify", "gerubach", "score follower", "scorefollower"}
+SCORE_WORDS = re.compile(r"[(\[][^)\]]*\b(score|sheet music)\b[^)\]]*[)\]]|\b(with|w/)\s+(the\s+)?(full\s+)?score\b|"
+                         r"\bscore video\b|\bsheet music\b", re.I)
+NOT_SCORE = re.compile(r"\b(tutorial|synthesia|lesson|easy|how to play|piano cover|midi)\b", re.I)
+
+
+def score_video(title, channel):
+    """True for a video of a recording with its printed score shown along with it."""
+    ch = re.sub(r"\s*-\s*topic$", "", plain(channel)).strip()
+    if ch in SCORE_CHANNELS:
+        return True
+    return bool(SCORE_WORDS.search(title or "")) and not NOT_SCORE.search(title or "")
+
+
 def _get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Waltz music player"})
     with urllib.request.urlopen(req, timeout=30) as r:
