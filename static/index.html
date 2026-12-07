@@ -81,6 +81,28 @@ h2{font-size:20px;font-weight:700;margin:26px 0 12px}
 @keyframes sweep{from{background-position:-120px 50%}to{background-position:calc(100% + 120px) 50%}}
 @keyframes breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.72;transform:scale(.985)}}
 html.buffering #miniProg{background-image:linear-gradient(90deg,transparent,var(--accent,#fff) 50%,transparent);background-size:120px 100%;background-repeat:no-repeat;animation:sweep 1.1s linear infinite}
+/* What's this song? */
+.listenbtn{display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink,#f3ead8);font:600 14px var(--sans,inherit)}
+.listenbtn svg{color:var(--accent)}
+#listen{position:fixed;inset:0;z-index:15;display:none;flex-direction:column;align-items:center;justify-content:safe center;overflow-y:auto;padding:calc(var(--st) + 30px) 28px calc(var(--sb) + 30px);background:radial-gradient(120% 80% at 50% 35%,var(--glow,#3a2c1c),var(--bg,#121212) 70%);text-align:center}
+#listen.show{display:flex}
+.lclose{position:absolute;top:calc(var(--st) + 14px);right:18px;width:40px;height:40px;border-radius:50%;border:0;background:#ffffff14;color:inherit;font-size:18px}
+.lorb{position:relative;width:170px;height:170px;margin:0 auto 34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,var(--gold2,#e9c98a),var(--accent,#c9a45c));display:flex;align-items:center;justify-content:center;color:#1f1b16;box-shadow:0 20px 60px #0008}
+.lorb svg{width:70px;height:70px}
+.lorb i{position:absolute;inset:0;border-radius:50%;border:2px solid var(--accent,#c9a45c);animation:ring 2.4s ease-out infinite;opacity:0}
+.lorb i:nth-child(2){animation-delay:.8s}.lorb i:nth-child(3){animation-delay:1.6s}
+@keyframes ring{0%{transform:scale(1);opacity:.7}100%{transform:scale(2.1);opacity:0}}
+.lorb.on svg path{animation:bars 1s ease-in-out infinite;transform-origin:center}
+.lorb.on svg path:nth-child(2){animation-delay:.15s}.lorb.on svg path:nth-child(3){animation-delay:.3s}.lorb.on svg path:nth-child(4){animation-delay:.45s}.lorb.on svg path:nth-child(5){animation-delay:.6s}
+@keyframes bars{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1.1)}}
+#lBody>h2{display:block;margin:0 0 8px;font-size:28px;text-align:center}#lBody>h2::after,#lBody>h2::before{display:none}
+#listen p{margin:0 0 6px;color:var(--sub)}
+.lcover{width:220px;height:220px;margin:0 auto 22px;border-radius:6px;background:#2a2622 center/cover;box-shadow:0 20px 60px #000a}
+.lbtns{display:flex;gap:10px;justify-content:center;margin-top:20px;flex-wrap:wrap}
+.lbtns button{padding:12px 20px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:inherit;font:600 15px var(--sans,inherit)}
+.lbtns button.main{background:var(--accent);color:#1f1b16;border-color:transparent}
+.lother{margin-top:22px;width:100%;max-width:420px;text-align:left}
+.lother .row{cursor:pointer}
 html.buffering #fArt,html.buffering #mArt{animation:breathe 1.6s ease-in-out infinite}
 html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';color:var(--sub);font-weight:400}
 #tabs{position:fixed;left:0;right:0;bottom:0;padding:8px 0 calc(var(--sb) + 6px);background:linear-gradient(#12121200,#121212 35%);display:flex;z-index:5}
@@ -305,6 +327,7 @@ button.offbadge{color:var(--gold2)}
 
 <div id="shade"></div>
 <div id="sheet"></div>
+<div id="listen"><button class="lclose" id="lClose" aria-label="Close">✕</button><div id="lBody"></div></div>
 <div id="toast"></div>
 <audio id="audio" preload="auto" playsinline></audio>
 
@@ -316,6 +339,7 @@ const mb = b => (b / 1048576).toFixed(b > 1e9 ? 0 : 1) + ' MB';
 const slim = t => ({ id: t.id, title: t.title, artist: t.artist, album: t.album || '', duration: t.duration || 0, art: t.art || '', video: t.video || null });
 const uid = () => Math.random().toString(36).slice(2, 10);
 const ICON = {
+  listen: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>',
   heart: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-9-8.6C1.6 8.3 3.6 5 7 5c2 0 3.3 1.2 5 3 1.7-1.8 3-3 5-3 3.4 0 5.4 3.3 4 6.4C19 15.6 12 20 12 20z"/></svg>',
@@ -617,10 +641,11 @@ function render() {
       ${cards(off ? 'Ready to play offline' : 'Downloaded', 'dlh', dl)}
       ${!lib.recent.length ? '<div class="empty">Search for a song to get started 🎧</div>' : ''}`;
   } else if (view.name === 'search') {
-    m.innerHTML = `<div class="top"><h1>Search</h1>${offline}</div>
+    m.innerHTML = `<div class="top"><h1>Search</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button class="listenbtn" id="listenBtn" aria-label="What's this song?">${ICON.listen}<span>Listen</span></button></div></div>
       <form class="searchbox" id="sform"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1f1b16" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
       <input id="sq" type="search" enterkeyhint="search" autocomplete="off" placeholder="Songs, artists" value="${esc(search.q)}"></form>
       <div id="ssug"></div><div id="sres"></div>`;
+    $('#listenBtn').onclick = listen;
     $('#sform').onsubmit = e => { e.preventDefault(); $('#sq').blur(); doSearch($('#sq').value); };
     $('#sq').oninput = e => {
       const v = e.target.value;
@@ -1305,6 +1330,82 @@ function applyTheme() {
   document.querySelector('meta[name=theme-color]').content = b[0];
 }
 applyTheme();
+
+/* ================= what's this song? =================
+   Listens through the microphone for a few seconds (5, then 10 if it needs more), and
+   the PC works out which song it is. Nothing is recorded or kept: the sound only goes
+   to your PC, which passes a fingerprint of it on to the song recognizer. */
+let lsn = null;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function toWav(chunks, rate) {
+  const n = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const out = 16000, step = rate / out, len = Math.floor(n / step), pcm = new Int16Array(len);
+  for (let i = 0; i < len; i++) { const v = Math.max(-1, Math.min(1, all[Math.floor(i * step)])); pcm[i] = v * 32767; }
+  const buf = new ArrayBuffer(44 + pcm.length * 2), d = new DataView(buf), str = (p, t) => [...t].forEach((ch, i) => d.setUint8(p + i, ch.charCodeAt(0)));
+  str(0, 'RIFF'); d.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, out, true);
+  d.setUint32(28, out * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); str(36, 'data'); d.setUint32(40, pcm.length * 2, true);
+  new Int16Array(buf, 44).set(pcm);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+function showListen(state, res) {
+  const b = $('#lBody'), orb = on => `<div class="lorb ${on ? 'on' : ''}"><i></i><i></i><i></i>${ICON.listen}</div>`;
+  $('#listen').classList.add('show');
+  if (state === 'listening') b.innerHTML = orb(true) + `<h2>Listening…</h2><p>Hold your phone near the music</p>`;
+  else if (state === 'thinking') b.innerHTML = orb(true) + `<h2>Listening…</h2><p>Almost there</p>`;
+  else if (state === 'none') b.innerHTML = orb(false) + `<h2>Couldn't tell what that is</h2><p>Try again closer to the music, or when it's a bit louder.</p><div class="lbtns"><button class="main" data-lagain>Try again</button></div>`;
+  else if (state === 'nomic') b.innerHTML = orb(false) + `<h2>Waltz needs the microphone</h2><p>Tap Allow when your iPhone asks. If you said no before: iPhone Settings → Apps → Safari → Microphone → Ask.</p><div class="lbtns"><button class="main" data-lagain>Try again</button></div>`;
+  else if (state === 'error') b.innerHTML = orb(false) + `<h2>${res?.error === 'setup' ? 'Your PC is still setting this up' : "Song recognition isn't working right now"}</h2><p>${res?.error === 'setup' ? 'Try again in a few minutes.' : 'Try again in a little while.'}</p><div class="lbtns"><button class="main" data-lagain>Try again</button></div>`;
+  else if (state === 'found') {
+    const top = res.songs?.[0];
+    lists.listen = res.songs || [];
+    b.innerHTML = `<div class="lcover" style="background-image:url('${esc(res.art || (top && artSrc(top)) || '')}')"></div>
+      <h2>${esc(res.title)}</h2><p>${esc(res.artist)}</p>
+      ${top ? `<div class="lbtns"><button class="main" data-lplay="0">▶ Play</button><button data-lmore="0">⋯ More</button><button data-lagain>Listen again</button></div>` : `<p>Not found on YouTube Music.</p><div class="lbtns"><button class="main" data-lsearch>Search for it</button><button data-lagain>Listen again</button></div>`}
+      ${(res.songs || []).length > 1 ? `<div class="lother"><h2 style="font-size:18px">Other versions</h2>${res.songs.slice(1).map((t, i) => `<div class="row" data-lplay="${i + 1}"><div class="cov" style="background-image:url('${artSrc(t)}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span>${esc(t.artist)}${t.album ? ' · ' + esc(t.album) : ''}</span></div></div><button class="more" data-lmore="${i + 1}">⋯</button></div>`).join('')}</div>` : ''}`;
+  }
+  b.onclick = e => {
+    const t = e.target, more = t.closest('[data-lmore]'), play = t.closest('[data-lplay]');
+    if (more) return trackMenu(lists.listen[+more.dataset.lmore]);
+    if (play) { closeListen(); return playList([lists.listen[+play.dataset.lplay]], 0, false, 'Recognized'); }
+    if (t.closest('[data-lagain]')) return listen();
+    if (t.closest('[data-lsearch]')) { closeListen(); go({ name: 'search' }); setTimeout(() => { $('#sq').value = res.title + ' ' + res.artist; doSearch($('#sq').value); }, 50); }
+  };
+}
+function closeListen() { if (lsn) { lsn.cancelled = true; lsn.stop(); lsn = null; } $('#listen').classList.remove('show'); }
+$('#lClose').onclick = closeListen;
+async function listen() {
+  if (lsn) return;
+  if (!canStream()) return toast("Needs your PC: it works out what the song is");
+  if (!navigator.mediaDevices?.getUserMedia) return toast("This browser can't use the microphone");
+  if (!audio.paused) audio.pause();                 // so it hears the music around you, not Waltz
+  showListen('listening');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+  catch { return showListen('nomic'); }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try { await ctx.resume(); } catch {}
+  const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1), chunks = [];
+  proc.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  src.connect(proc); proc.connect(ctx.destination);
+  const me = lsn = { cancelled: false, stop: () => { try { proc.disconnect(); src.disconnect(); } catch {} stream.getTracks().forEach(t => t.stop()); ctx.close?.().catch?.(() => {}); } };
+  const heard = () => chunks.length * 4096 / ctx.sampleRate;
+  for (const secs of [5, 10]) {
+    while (heard() < secs && !me.cancelled) await wait(200);
+    if (me.cancelled) return;
+    if (secs === 10) showListen('thinking');
+    const res = await fetch(`/api/recognize?f=${fmt}`, { method: 'POST', credentials: 'same-origin', body: toWav(chunks, ctx.sampleRate) })
+      .then(r => r.json().catch(() => ({ error: 'shazam' }))).catch(() => ({ error: 'shazam' }));
+    if (me.cancelled) return;
+    if (res.found || res.error) {
+      me.stop(); lsn = null;
+      if (res.found) rememberSearch(res.title + ' ' + res.artist);
+      return showListen(res.found ? 'found' : 'error', res);
+    }
+  }
+  me.stop(); lsn = null; showListen('none');
+}
 
 /* ================= updates =================
    When the PC has a newer version of this page, switch to it on its own, but only

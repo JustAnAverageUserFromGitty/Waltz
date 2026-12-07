@@ -430,6 +430,53 @@ def search():
     return jsonify(out)
 
 
+# ======================= what's this song? =======================
+# The phone records a few seconds through its microphone and sends them here. The PC asks
+# Shazam's song recognition what it is (through the free "shazamio" library: unofficial, so
+# it can break like yt-dlp sometimes does), then finds that song on YouTube Music.
+async def _shazam(path):
+    from shazamio import Shazam
+    s = Shazam()
+    fn = getattr(s, "recognize", None) or s.recognize_song
+    return await fn(str(path))
+
+
+@app.post("/api/recognize")
+def recognize():
+    data = request.get_data()
+    if len(data) < 2000 or len(data) > 8_000_000:
+        abort(400)
+    try:
+        import shazamio  # noqa: F401
+    except ImportError:
+        return jsonify(error="setup"), 501
+    import asyncio, tempfile
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+        f.write(data)
+    try:
+        out = asyncio.run(_shazam(f.name))
+    except Exception as e:
+        log(f"song recognition didn't work: {e}")
+        return jsonify(error="shazam"), 502
+    finally:
+        os.unlink(f.name)
+    track = (out or {}).get("track")
+    if not track:
+        return jsonify(found=False)
+    title, artist = track.get("title", ""), track.get("subtitle", "")
+    images = track.get("images") or {}
+    log(f"recognized: {title} by {artist}")
+    songs = []
+    try:
+        songs = [norm(r) for r in yt.search(f"{title} {artist}", filter="songs", limit=6) if r.get("videoId")]
+    except Exception:
+        pass
+    if songs:
+        queue_prefetch([songs[0]["id"]], request.args.get("f", "opus"))
+    return jsonify(found=True, title=title, artist=artist,
+                   art=images.get("coverarthq") or images.get("coverart") or "", songs=songs[:5])
+
+
 SUGGEST_CACHE = {}
 
 

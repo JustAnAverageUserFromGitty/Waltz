@@ -3,3 +3,4 @@ waitress
 yt-dlp[default]
 ytmusicapi
 pillow
+shazamio
