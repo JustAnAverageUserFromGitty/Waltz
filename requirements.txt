@@ -1,0 +1,5 @@
+flask
+waitress
+yt-dlp[default]
+ytmusicapi
+pillow

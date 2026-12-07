@@ -1,0 +1,7 @@
+data/
+.venv/
+__pycache__/
+PASSWORD.txt
+service/env.bat
+*.ico
+*.new

@@ -1,0 +1,1162 @@
+"""Waltz — your personal, ad-free music server.
+
+The iPhone app only asks for songs. This PC does the work: searches
+YouTube Music, downloads with yt-dlp, and sends the finished files back.
+"""
+import getpass
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+import queue
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory, make_response, stream_with_context
+import requests
+import yt_dlp
+from ytmusicapi import YTMusic
+from PIL import Image
+
+BASE = Path(__file__).resolve().parent
+STATIC = BASE / "static"
+DATA = BASE / "data"
+CACHE = DATA / "cache"
+IMGS = DATA / "images"
+LYRICS = DATA / "lyrics"
+LIB = DATA / "library.json"
+CONFIG = DATA / "config.json"
+PORT = int(os.environ.get("PORT", 8765))
+CACHE_GB = float(os.environ.get("CACHE_GB", 5))
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+FORMATS = {  # what the phone asks for -> (yt-dlp format, file ext, mime)
+    "opus": ("bestaudio[acodec=opus][ext=webm]/bestaudio[acodec=opus]", "webm", "audio/webm"),
+    "aac": ("bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]", "m4a", "audio/mp4"),
+}
+OFFICIAL = {"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}  # songs + official videos only
+
+for d in (CACHE, IMGS, LYRICS):
+    d.mkdir(parents=True, exist_ok=True)
+app = Flask(__name__, static_folder=None)
+yt = YTMusic()
+locks: dict[str, threading.Lock] = {}
+locks_guard = threading.Lock()
+lib_lock = threading.Lock()
+
+
+def lock_for(key):
+    with locks_guard:
+        return locks.setdefault(key, threading.Lock())
+
+
+# ======================= password & login =======================
+def load_config():
+    if CONFIG.exists():
+        return json.loads(CONFIG.read_text("utf-8"))
+    return {}
+
+
+def hash_pw(pw, salt):
+    return hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
+
+
+def set_password():
+    print("\n  Choose a password for Waltz (you'll type it once on your iPhone).")
+    print("  Make it long, e.g. 3-4 random words.\n")
+    while True:
+        pw = getpass.getpass("  New password: ")
+        if len(pw) < 8:
+            print("  Too short - use at least 8 characters.")
+            continue
+        if getpass.getpass("  Type it again: ") != pw:
+            print("  Didn't match, try again.")
+            continue
+        break
+    salt = secrets.token_hex(16)
+    # a new secret logs out every device that was signed in before
+    cfg = {"salt": salt, "hash": hash_pw(pw, salt), "secret": secrets.token_hex(32)}
+    CONFIG.write_text(json.dumps(cfg), "utf-8")
+    PW_TXT.write_text(f"Your Waltz password:  {pw}\n\nTo change it, run reset_password.bat.\n", "utf-8")
+    print("  Password saved.\n")
+    return cfg
+
+
+PW_TXT = BASE / "PASSWORD.txt"  # so you can always look it up
+
+
+def make_password():
+    """First run: invent a strong, easy-to-type password instead of asking."""
+    words = ("apple bass beach bird blue cake cloud coral drum echo fern fox gold jazz "
+             "lemon maple mango moon neon ocean olive owl piano pine river rocket sky "
+             "snow soul star storm sun tiger tulip violet wave wolf").split()
+    pw = "-".join(secrets.choice(words) for _ in range(4)) + "-" + str(secrets.randbelow(90) + 10)
+    salt = secrets.token_hex(16)
+    cfg = {"salt": salt, "hash": hash_pw(pw, salt), "secret": secrets.token_hex(32)}
+    CONFIG.write_text(json.dumps(cfg), "utf-8")
+    PW_TXT.write_text(f"Your Waltz password:  {pw}\n\nTo change it, run reset_password.bat.\n", "utf-8")
+    return cfg
+
+
+CFG = load_config()
+TOKEN = ""
+fails: dict[str, list[float]] = {}
+LOCK_AFTER, LOCK_SECONDS = 5, 15 * 60
+
+
+def client_key():
+    fwd = request.headers.get("X-Forwarded-For", "")
+    return fwd.split(",")[0].strip() or request.remote_addr or "?"
+
+
+def locked_out(key):
+    now = time.time()
+    for k in list(fails):  # forget wrong tries older than 15 minutes, for everyone
+        fails[k] = [t for t in fails[k] if now - t < LOCK_SECONDS]
+        if not fails[k]:
+            del fails[k]
+    everyone = sum(len(v) for v in fails.values())
+    return len(fails.get(key, [])) >= LOCK_AFTER or everyone >= 30
+
+
+@app.post("/api/login")
+def login():
+    key = client_key()
+    if locked_out(key):
+        return jsonify(error="Too many wrong tries. Wait 15 minutes."), 429
+    pw = (request.get_json(silent=True) or {}).get("password", "")
+    if not hmac.compare_digest(hash_pw(pw, CFG["salt"]), CFG["hash"]):
+        fails.setdefault(key, []).append(time.time())
+        time.sleep(1)
+        return jsonify(error="Wrong password"), 401
+    fails.pop(key, None)
+    resp = make_response(jsonify(ok=True))
+    resp.set_cookie("tunes", TOKEN, max_age=60 * 60 * 24 * 365, httponly=True,
+                    secure=request.headers.get("X-Forwarded-Proto") == "https" or request.is_secure,
+                    samesite="Lax")
+    return resp
+
+
+@app.before_request
+def require_login():
+    p = request.path
+    if not p.startswith("/api/") or p in ("/api/login", "/api/ping", "/api/control/restart"):
+        return
+    if not hmac.compare_digest(request.cookies.get("tunes", ""), TOKEN):
+        return jsonify(error="login"), 401
+
+
+@app.get("/api/ping")
+def ping():
+    authed = hmac.compare_digest(request.cookies.get("tunes", ""), TOKEN)
+    return jsonify(ok=True, authed=authed)
+
+
+# ======================= library backup =======================
+# Every device keeps its own copy and sends its changes here. Each saved version gets a
+# number ("rev"). A device says which version its changes started from, so the PC can merge
+# them with what other devices changed in the meantime, instead of one overwriting the other.
+LIB_HIST = DATA / "libhist"
+LIB_HIST.mkdir(exist_ok=True)
+
+
+def lib_read():
+    try:
+        d = json.loads(LIB.read_text("utf-8"))
+    except Exception:
+        d = {}
+    rev = d.pop("_rev", 0) if isinstance(d, dict) else 0
+    return rev, d if isinstance(d, dict) else {}
+
+
+def lib_write(rev, d):
+    tmp = LIB.with_suffix(".tmp")
+    tmp.write_text(json.dumps({**d, "_rev": rev}, ensure_ascii=False), "utf-8")
+    os.replace(tmp, LIB)
+    (LIB_HIST / f"{rev}.json").write_text(json.dumps(d, ensure_ascii=False), "utf-8")
+    for old_file in sorted(LIB_HIST.glob("*.json"), key=lambda f: int(f.stem))[:-80]:
+        old_file.unlink(missing_ok=True)
+
+
+def lib_at(rev):
+    try:
+        return json.loads((LIB_HIST / f"{int(rev)}.json").read_text("utf-8"))
+    except Exception:
+        return None
+
+
+def _ids(ts):
+    return [t.get("id") for t in ts]
+
+
+def _reordered(b, x):
+    """Did this side change the order of the songs that were already there?"""
+    bset = set(_ids(b))
+    kept = [i for i in _ids(x) if i in bset]
+    keep = set(kept)
+    return kept != [i for i in _ids(b) if i in keep]
+
+
+def merge_tracks(b, s, l, newest_first):
+    """Three-way merge of a song list: keeps both sides' additions, removals and reordering."""
+    s, l = s or [], l or []
+    if b is not None:
+        if _ids(l) == _ids(b):
+            return s
+        if _ids(s) == _ids(b):
+            return l
+        bset = set(_ids(b))
+    else:
+        bset = set()
+    removed = (bset - set(_ids(l))) | (bset - set(_ids(s)))
+    # the side that reordered decides the order; the other side's new songs are added to it
+    first, second = (s, l) if b is not None and _reordered(b, s) and not _reordered(b, l) else (l, s)
+    out = [t for t in first if t.get("id") not in removed]
+    have = set(_ids(out))
+    extra = [t for t in second if t.get("id") not in removed and t.get("id") not in have]
+    return extra + out if newest_first else out + extra
+
+
+def merge_playlists(b, s, l):
+    bm = {p.get("id"): p for p in b} if b is not None else {}
+    sm = {p.get("id"): p for p in s or []}
+    lm = {p.get("id"): p for p in l or []}
+    order = [p.get("id") for p in l or []] + [p.get("id") for p in s or [] if p.get("id") not in lm]
+    out = []
+    for pid in order:
+        sp, lp, bp = sm.get(pid), lm.get(pid), bm.get(pid)
+        if sp and lp:
+            name = lp.get("name") if bp is None or lp.get("name") != bp.get("name") else sp.get("name")
+            out.append({**sp, **lp, "name": name,
+                        "tracks": merge_tracks(bp.get("tracks") if bp else None, sp.get("tracks"), lp.get("tracks"), False)})
+        elif lp:      # only this device has it: new here, or deleted elsewhere
+            if bp is not None and lp == bp:
+                continue
+            out.append(lp)
+        elif sp:      # only the PC has it: new elsewhere, or deleted on this device
+            if bp is not None and sp == bp:
+                continue
+            out.append(sp)
+    return out
+
+
+def merge_lib(b, s, l):
+    out = {**s, **l}
+    out["liked"] = merge_tracks(b.get("liked") if b is not None else None, s.get("liked"), l.get("liked"), True)
+    out["playlists"] = merge_playlists(b.get("playlists") if b is not None else None, s.get("playlists"), l.get("playlists"))
+    lp = {**(s.get("lastPlayed") or {})}
+    for k, v in (l.get("lastPlayed") or {}).items():
+        lp[k] = max(v or 0, lp.get(k) or 0)
+    out["lastPlayed"] = lp
+    plays, bp = {**(s.get("plays") or {})}, (b or {}).get("plays") or {}
+    for k, v in (l.get("plays") or {}).items():
+        plays[k] = max(plays.get(k, 0) + v - bp.get(k, 0), v, plays.get(k, 0)) if b is not None else max(v, plays.get(k, 0))
+    out["plays"] = plays
+    seen, rec = set(), []
+    for t in sorted((l.get("recent") or []) + (s.get("recent") or []), key=lambda t: -(lp.get(t.get("id")) or 0)):
+        if t.get("id") not in seen:
+            seen.add(t.get("id")); rec.append(t)
+    out["recent"] = rec[:20]
+    return out
+
+
+@app.get("/api/library")
+def get_library():
+    with lib_lock:
+        rev, d = lib_read()
+    if request.args.get("since") == str(rev):
+        return jsonify(rev=rev, same=True)
+    return jsonify(rev=rev, lib=d)
+
+
+@app.put("/api/library")
+def put_library():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    if "lib" in body:
+        local, base = body.get("lib"), body.get("base")
+    else:                      # an older copy of the app sends just the library
+        local, base = body, None
+    if not isinstance(local, dict):
+        abort(400)
+    with lib_lock:
+        rev, server = lib_read()
+        try:
+            base = int(base) if base is not None else None
+        except (TypeError, ValueError):
+            base = None
+        if base is not None and base == rev:
+            merged = local                                   # nothing changed elsewhere
+        else:
+            merged = merge_lib(lib_at(base) if base is not None else None, server, local)
+        if merged != server or not (LIB_HIST / f"{rev}.json").exists():
+            rev += 1
+            lib_write(rev, merged)
+    return jsonify(rev=rev, lib=merged)
+
+
+# ======================= YouTube Music =======================
+def big_art(thumbs):
+    if not thumbs:
+        return ""
+    url = max(thumbs, key=lambda t: t.get("width", 0)).get("url", "")
+    return re.sub(r"=w\d+-h\d+", "=w544-h544", url)
+
+
+def secs(length):
+    try:
+        parts = [int(x) for x in (length or "").split(":")]
+        s = 0
+        for x in parts:
+            s = s * 60 + x
+        return s
+    except ValueError:
+        return 0
+
+
+def norm(t, video_id=None):
+    artists = ", ".join(a["name"] for a in (t.get("artists") or []) if a.get("name"))
+    album = (t.get("album") or {}).get("name", "") if isinstance(t.get("album"), dict) else ""
+    vid = t.get("counterpart", {}).get("videoId") if t.get("counterpart") else None
+    return {"id": video_id or t["videoId"], "title": t.get("title") or "Unknown",
+            "artist": artists, "album": album,
+            "duration": t.get("duration_seconds") or secs(t.get("length")),
+            "art": big_art(t.get("thumbnails") or t.get("thumbnail")),
+            "video": vid}
+
+
+JUNK = re.compile(r"\s*[\(\[][^\)\]]*\b(official|audio|video|lyrics?|visuali[sz]er|music video|hd|hq|4k)\b[^\)\]]*[\)\]]", re.I)
+
+
+def simple(title):
+    return re.sub(r"[^a-z0-9]", "", JUNK.sub("", title or "").lower())
+
+
+LYRIC = re.compile(r"\s*[\(\[][^\)\]]*\blyrics?\b[^\)\]]*[\)\]]|\s*[-|]\s*lyrics?\s*$", re.I)
+
+
+def search_videos(q):
+    """Music uploaded by YouTube channels: creators' own songs, plus other people's
+    uploads like lyric videos, sped up / slowed versions, covers and remixes."""
+    out = []
+    for r in yt.search(q, filter="videos", limit=30):
+        if not r.get("videoId") or r.get("videoType") == "MUSIC_VIDEO_TYPE_ATV":
+            continue
+        t = norm(r)
+        channel = re.sub(r"\s*(- Topic|VEVO)$", "", t["artist"] or "").strip()
+        raw = t["title"]
+        lyric = bool(LYRIC.search(raw)) or bool(re.search(r"\blyric video\b", raw, re.I))
+        title = LYRIC.sub("", JUNK.sub("", raw)).strip(" -|") or raw
+        artist, via = channel, ""
+        # "Artist - Song": the artist is whoever is named, the uploader is the channel
+        if " - " in title:
+            a, b = (x.strip() for x in title.split(" - ", 1))
+            if a and b:
+                artist, title = a, b
+                if channel and simple(a) != simple(channel):
+                    via = channel
+        tags = (["Lyric video"] if lyric else []) + ([f"via {via}"] if via else [])
+        t.update(title=title, artist=artist, album=" · ".join(tags), channel=True, via=bool(via) or lyric)
+        out.append(t)
+    return out
+
+
+@app.get("/api/search")
+def search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify([])
+    # Songs from YouTube Music's catalog, plus uploads from YouTube channels, for music
+    # that isn't in the catalog (fan albums, YouTubers' songs, covers, remixes...).
+    vids = pool.submit(search_videos, q)
+    try:
+        res = yt.search(q, filter="songs", limit=30)
+    except Exception as e:
+        res = None
+        err = str(e)
+    out = [norm(r) for r in (res or []) if r.get("videoId")]
+    try:
+        more = vids.result(timeout=12)
+    except Exception:
+        more = []
+    if res is None and not more:
+        return jsonify(error=err), 502
+    have = {t["id"] for t in out}
+    names = {(simple(t["title"]), simple(t["artist"].split(",")[0])) for t in out}
+    for t in more:
+        # an official video of a song already listed is left out; other people's versions stay
+        if t["id"] not in have and (t["via"] or (simple(t["title"]), simple(t["artist"])) not in names):
+            have.add(t["id"]); out.append(t)
+    f = request.args.get("f", "opus")
+    queue_prefetch([t["id"] for t in out[:2]], f)    # top results: fully ready
+    queue_resolve([t["id"] for t in out[2:10]], f)   # the next ones: links ready, so they start fast too
+    return jsonify(out)
+
+
+SUGGEST_CACHE = {}
+
+
+@app.get("/api/suggest")
+def suggest():
+    """Search suggestions while typing (from YouTube Music)."""
+    q = request.args.get("q", "").strip()[:100]
+    if not q:
+        return jsonify([])
+    key = q.lower()
+    if key not in SUGGEST_CACHE:
+        try:
+            res = yt.get_search_suggestions(q)
+        except Exception:
+            return jsonify([])
+        if len(SUGGEST_CACHE) > 500:
+            SUGGEST_CACHE.clear()
+        SUGGEST_CACHE[key] = [x for x in res if isinstance(x, str)][:8]
+    return jsonify(SUGGEST_CACHE[key])
+
+
+@app.get("/api/radio/<vid>")
+def radio(vid):
+    """Song radio = YouTube Music's recommendations based on one song."""
+    if not ID_RE.match(vid):
+        abort(404)
+    try:
+        return jsonify(radio_tracks(vid))
+    except Exception as e:
+        return jsonify(error=str(e)), 502
+
+
+def radio_tracks(vid, limit=40):
+    wp = yt.get_watch_playlist(videoId=vid, limit=limit, radio=True)
+    tracks = [t for t in wp.get("tracks", []) if t.get("videoId")]
+    songs = [t for t in tracks if t.get("videoType") == "MUSIC_VIDEO_TYPE_ATV"]
+    official = songs or [t for t in tracks if t.get("videoType") in OFFICIAL]
+    return [norm(t) for t in official if t["videoId"] != vid]
+
+
+# ======================= Home feed =======================
+home_cache: dict[str, tuple[float, dict]] = {}
+HOME_TTL = 3 * 3600
+pool = ThreadPoolExecutor(max_workers=4)
+
+
+def yt_home_shelves():
+    """YouTube Music's own Home shelves (Quick picks, etc.), songs only."""
+    out = []
+    try:
+        for shelf in yt.get_home(limit=6) or []:
+            items = [c for c in shelf.get("contents") or [] if isinstance(c, dict) and c.get("videoId")
+                     and c.get("videoType", "MUSIC_VIDEO_TYPE_ATV") in OFFICIAL]
+            tracks = []
+            for c in items:
+                try:
+                    tracks.append(norm(c))
+                except Exception:
+                    pass
+            if len(tracks) >= 4:
+                out.append({"title": shelf.get("title") or "From YouTube Music", "tracks": tracks[:20]})
+    except Exception:
+        pass
+    return out[:4]
+
+
+@app.get("/api/home")
+def home():
+    seeds = [x for x in request.args.get("seeds", "").split(",") if ID_RE.match(x)][:4]
+    key = ",".join(seeds)
+    hit = home_cache.get(key)
+    if hit and time.time() - hit[0] < HOME_TTL:
+        return jsonify(hit[1])
+    shelves_job = pool.submit(yt_home_shelves)
+    jobs = [(vid, pool.submit(radio_tracks, vid, 30)) for vid in seeds]
+    mixes = []
+    for vid, job in jobs:
+        try:
+            tracks = job.result(timeout=30)[:20]
+            if tracks:
+                mixes.append({"seed": vid, "tracks": tracks})
+        except Exception:
+            pass
+    try:
+        shelves = shelves_job.result(timeout=30)
+    except Exception:
+        shelves = []
+    data = {"mixes": mixes, "shelves": shelves}
+    if mixes or shelves:
+        home_cache[key] = (time.time(), data)
+    # get the first songs of each list ready, so tapping them starts quickly
+    queue_prefetch([t["id"] for m in mixes for t in m["tracks"][:2]] +
+                   [t["id"] for sh in shelves for t in sh["tracks"][:2]], request.args.get("f", "opus"))
+    return jsonify(data)
+
+
+# ======================= lyrics =======================
+def _get(x, k, default=None):
+    return x.get(k, default) if isinstance(x, dict) else getattr(x, k, default)
+
+
+@app.get("/api/lyrics/<vid>")
+def lyrics(vid):
+    if not ID_RE.match(vid):
+        abort(404)
+    path = LYRICS / f"{vid}.json"
+    if path.exists():
+        data = json.loads(path.read_text("utf-8"))
+        # songs with no lyrics get checked again after a week
+        if data.get("lines") or data.get("text") or time.time() - path.stat().st_mtime < 7 * 86400:
+            return jsonify(data)
+    try:
+        bid = yt.get_watch_playlist(videoId=vid, limit=1).get("lyrics")
+        data = {"none": True}
+        if bid:
+            try:
+                ly = yt.get_lyrics(bid, timestamps=True)
+            except TypeError:  # older ytmusicapi
+                ly = yt.get_lyrics(bid)
+            body, src = _get(ly, "lyrics"), _get(ly, "source") or ""
+            if isinstance(body, list) and body:
+                lines = [{"t": round((_get(x, "start_time") or 0) / 1000, 2), "text": _get(x, "text") or ""} for x in body]
+                data = {"lines": lines, "source": src}
+            elif isinstance(body, str) and body.strip():
+                data = {"text": body.strip(), "source": src}
+    except Exception as e:
+        return jsonify(error=str(e)[:200]), 502
+    path.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
+    return jsonify(data)
+
+
+def find_video(vid, title="", artist=""):
+    """The official music video that belongs to a song, if there is one."""
+    try:
+        wp = yt.get_watch_playlist(videoId=vid, limit=1)
+        for t in wp.get("tracks", [])[:1]:
+            cp = t.get("counterpart") or {}
+            if cp.get("videoId"):
+                return cp["videoId"]
+    except Exception:
+        pass
+    if title:
+        try:
+            for r in yt.search(f"{artist} {title}", filter="videos", limit=5):
+                if r.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" and title.lower()[:12] in (r.get("title") or "").lower():
+                    return r["videoId"]
+        except Exception:
+            pass
+    return None
+
+
+# ======================= images (album art + music video frame) =======================
+IMG_HOSTS = ("i.ytimg.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com")
+
+
+def fetch(url):
+    return urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15).read()
+
+
+def compress(raw, max_w, quality):
+    im = Image.open(io.BytesIO(raw)).convert("RGB")
+    if im.width > max_w:
+        im = im.resize((max_w, round(im.height * max_w / im.width)), Image.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=quality, optimize=True, progressive=True)
+    return out.getvalue()
+
+
+def img_response(path):
+    return send_file(path, mimetype="image/jpeg", max_age=60 * 60 * 24 * 30)
+
+
+@app.get("/api/art")
+def art():
+    url = request.args.get("u", "")
+    if urlparse(url).hostname not in IMG_HOSTS:
+        abort(400)
+    path = IMGS / ("a_" + hashlib.sha1(url.encode()).hexdigest() + ".jpg")
+    if not path.exists():
+        try:
+            raw = fetch(url)
+            if urlparse(url).hostname == "i.ytimg.com":   # a video thumbnail: crop it square like a cover
+                im = Image.open(io.BytesIO(raw)).convert("RGB")
+                side = min(im.size)
+                left, top = (im.width - side) // 2, (im.height - side) // 2
+                buf = io.BytesIO(); im.crop((left, top, left + side, top + side)).save(buf, "JPEG", quality=92)
+                raw = buf.getvalue()
+            path.write_bytes(compress(raw, 544, 80))
+        except Exception:
+            abort(502)
+    return img_response(path)
+
+
+@app.get("/api/backdrop/<vid>")
+def backdrop(vid):
+    """One sharp frame from the official music video, ~50 KB."""
+    if not ID_RE.match(vid):
+        abort(404)
+    path = IMGS / f"b_{vid}.jpg"
+    none = IMGS / f"b_{vid}.none"
+    if not path.exists() and not none.exists():
+        with lock_for("b" + vid):
+            video = request.args.get("video") or find_video(vid, request.args.get("title", ""),
+                                                            request.args.get("artist", ""))
+            raw = None
+            if video and ID_RE.match(video):
+                for q in ("maxresdefault", "sddefault", "hqdefault"):
+                    try:
+                        raw = fetch(f"https://i.ytimg.com/vi/{video}/{q}.jpg")
+                        if len(raw) > 2000:
+                            break
+                    except Exception:
+                        raw = None
+            if raw:
+                path.write_bytes(compress(raw, 960, 70))
+            else:
+                none.touch()
+    if none.exists():
+        return "", 204
+    return img_response(path)
+
+
+# ======================= audio =======================
+def cached(vid, ext):
+    p = CACHE / f"{vid}.{ext}"
+    return p if p.exists() else None
+
+
+def prune_cache():
+    files = [p for p in CACHE.iterdir() if p.is_file() and p.suffix in (".webm", ".m4a")]
+    # songs got ready ahead of time but never picked up by the phone: drop after 2 days
+    for p in list(files):
+        if time.time() - p.stat().st_mtime > 2 * 86400:
+            p.unlink(missing_ok=True); files.remove(p)
+    total, limit = sum(p.stat().st_size for p in files), CACHE_GB * 1024 ** 3
+    for p in sorted(files, key=lambda p: p.stat().st_mtime):
+        if total <= limit:
+            break
+        total -= p.stat().st_size
+        p.unlink(missing_ok=True)
+
+
+RESOLVED: dict = {}          # (vid, fmt) -> (time, url, headers): where YouTube has the audio file
+RESOLVE_TTL = 3 * 3600       # YouTube's links last ~6 hours
+http = requests.Session()
+
+
+_tl = threading.local()
+
+
+def _ydl(fmt, fast):
+    """One yt-dlp per thread, kept between songs: it remembers YouTube's player code, so later
+    songs are found faster. 'fast' skips stream lists Waltz never uses."""
+    cache = _tl.__dict__.setdefault("ydl", {})
+    key = (fmt, fast)
+    if key not in cache:
+        opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": FORMATS[fmt][0]}
+        if fast:
+            opts["extractor_args"] = {"youtube": {"skip": ["hls", "dash", "translated_subs"]}}
+        cache[key] = yt_dlp.YoutubeDL(opts)
+    return cache[key]
+
+
+def log(msg):
+    print(time.strftime("[%Y-%m-%d %H:%M:%S] ") + msg, flush=True)
+
+
+HEADS: dict = {}               # (vid, fmt) -> (first bytes, total size, time)
+HEAD_BYTES = 512 * 1024        # about 30 seconds of music
+
+
+def fetch_head(vid, fmt):
+    """Keep the start of a song on the PC, so it can begin playing the moment you tap it."""
+    key = (vid, fmt)
+    hit = HEADS.get(key)
+    if hit and time.time() - hit[2] < RESOLVE_TTL:
+        return hit
+    _, url, headers = resolve(vid, fmt)
+    r = http.get(url, headers={**headers, "Range": f"bytes=0-{HEAD_BYTES - 1}"}, timeout=15)
+    if r.status_code != 206 or "/" not in r.headers.get("Content-Range", ""):
+        raise RuntimeError("no range support")
+    hit = (r.content, int(r.headers["Content-Range"].rsplit("/", 1)[1]), time.time())
+    while len(HEADS) >= 80:
+        HEADS.pop(next(iter(HEADS)))
+    HEADS[key] = hit
+    return hit
+
+
+def resolve(vid, fmt):
+    """Ask YouTube where the audio file is (the slow part: ~1-2 s). Remembered for 3 hours."""
+    key = (vid, fmt)
+    hit = RESOLVED.get(key)
+    if hit and time.time() - hit[0] < RESOLVE_TTL:
+        return hit
+    with lock_for("r" + vid + fmt):
+        hit = RESOLVED.get(key)
+        if hit and time.time() - hit[0] < RESOLVE_TTL:
+            return hit
+        t0 = time.time()
+        try:
+            info = _ydl(fmt, True).extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
+        except Exception:
+            info = _ydl(fmt, False).extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
+        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s")
+        if not info.get("url"):
+            raise RuntimeError("no audio link")
+        hit = (time.time(), info["url"], dict(info.get("http_headers") or {}))
+        if len(RESOLVED) > 400:
+            RESOLVED.clear()
+        RESOLVED[key] = hit
+        return hit
+
+
+def _download_ytdlp(vid, fmt):
+    """The old, always-works way: let yt-dlp do everything."""
+    fmt_str, ext, _ = FORMATS[fmt]
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": fmt_str,
+            "outtmpl": str(CACHE / f"{vid}.%(ext)s")}
+    with yt_dlp.YoutubeDL(opts) as y:
+        info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
+    got = CACHE / f"{vid}.{info.get('ext', ext)}"
+    if got.exists() and got.suffix != "." + ext:
+        got.rename(CACHE / f"{vid}.{ext}")
+
+
+def download(vid, fmt):
+    fmt_str, ext, _ = FORMATS[fmt]
+    p = cached(vid, ext)
+    if p:
+        return p
+    with lock_for(vid + fmt):
+        p = cached(vid, ext)
+        if p:
+            return p
+        tmp = CACHE / f"{vid}.{ext}.part"
+        try:   # fast way: fetch the file straight from the link we already know
+            _, url, headers = resolve(vid, fmt)
+            with http.get(url, headers=headers, stream=True, timeout=20) as r:
+                r.raise_for_status()
+                with open(tmp, "wb") as f:
+                    for chunk in r.iter_content(256 * 1024):
+                        f.write(chunk)
+            if tmp.stat().st_size < 10000:
+                raise RuntimeError("file too small")
+            os.replace(tmp, CACHE / f"{vid}.{ext}")
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            RESOLVED.pop((vid, fmt), None)
+            _download_ytdlp(vid, fmt)
+        prune_cache()
+        return cached(vid, ext)
+
+
+# ======================= get songs ready ahead of time =======================
+pf_queue: "queue.Queue[tuple[str, str]]" = queue.Queue()
+pf_waiting: set = set()
+pf_guard = threading.Lock()
+
+
+def queue_prefetch(ids, fmt="opus"):
+    if fmt not in FORMATS:
+        return
+    with pf_guard:
+        for vid in ids:
+            if ID_RE.match(vid) and (vid, fmt) not in pf_waiting and not cached(vid, FORMATS[fmt][1]) \
+                    and len(pf_waiting) < 40:
+                pf_waiting.add((vid, fmt))
+                pf_queue.put((vid, fmt))
+
+
+def pf_worker():
+    while True:
+        vid, fmt = pf_queue.get()
+        try:
+            download(vid, fmt)
+        except Exception:
+            pass
+        finally:
+            with pf_guard:
+                pf_waiting.discard((vid, fmt))
+
+
+for _ in range(2):
+    threading.Thread(target=pf_worker, daemon=True).start()
+
+# A second, lighter queue: only find the audio links (no download), for songs you might tap soon.
+rs_queue: "queue.Queue[tuple[str, str]]" = queue.Queue()
+rs_waiting: set = set()
+
+
+def queue_resolve(ids, fmt="opus"):
+    if fmt not in FORMATS:
+        return
+    with pf_guard:
+        for vid in ids:
+            hit = RESOLVED.get((vid, fmt))
+            head = HEADS.get((vid, fmt))
+            if ID_RE.match(vid) and (vid, fmt) not in rs_waiting and not cached(vid, FORMATS[fmt][1]) \
+                    and not (head and time.time() - head[2] < RESOLVE_TTL - 600) and len(rs_waiting) < 40:
+                rs_waiting.add((vid, fmt))
+                rs_queue.put((vid, fmt))
+
+
+def rs_worker():
+    while True:
+        vid, fmt = rs_queue.get()
+        try:
+            fetch_head(vid, fmt)
+        except Exception:
+            pass
+        finally:
+            with pf_guard:
+                rs_waiting.discard((vid, fmt))
+
+
+for _ in range(3):
+    threading.Thread(target=rs_worker, daemon=True).start()
+
+
+@app.post("/api/prefetch")
+def prefetch():
+    body = request.get_json(silent=True) or {}
+    ids = [x for x in body.get("ids", []) if isinstance(x, str)][:12]
+    fmt = body.get("f", "opus")
+    if body.get("now") and ids and fmt in FORMATS and ID_RE.match(ids[0]):
+        # a finger just touched this song: find its link right away, ahead of the queue
+        threading.Thread(target=lambda: _quiet(fetch_head, ids[0], fmt), daemon=True).start()
+        return jsonify(ok=True)
+    if body.get("links"):
+        queue_resolve(ids, fmt)
+    else:
+        queue_prefetch(ids, fmt)
+    return jsonify(ok=True)
+
+
+def _quiet(fn, *a):
+    try:
+        fn(*a)
+    except Exception:
+        pass
+
+
+@app.post("/api/done/<vid>")
+def done(vid):
+    """The phone has saved this song for good, so the PC doesn't need its copy any more."""
+    if not ID_RE.match(vid):
+        abort(404)
+    with lock_for(vid + "opus"), lock_for(vid + "aac"):
+        for f in (CACHE / f"{vid}.webm", CACHE / f"{vid}.m4a", IMGS / f"b_{vid}.jpg",
+                  IMGS / f"b_{vid}.none", LYRICS / f"{vid}.json"):
+            f.unlink(missing_ok=True)
+    u = request.args.get("u", "")
+    if u and urlparse(u).hostname in IMG_HOSTS:
+        (IMGS / ("a_" + hashlib.sha1(u.encode()).hexdigest() + ".jpg")).unlink(missing_ok=True)
+    return jsonify(ok=True)
+
+
+@app.get("/api/audio/<vid>")
+def audio(vid):
+    last_audio[0] = time.time()
+    fmt = request.args.get("f", "opus")
+    if not ID_RE.match(vid) or fmt not in FORMATS:
+        abort(404)
+    p = cached(vid, FORMATS[fmt][1])
+    t0 = time.time()
+    if not p:
+        head = HEADS.get((vid, fmt))
+        if head and time.time() - head[2] < RESOLVE_TTL:
+            resp = serve_with_head(vid, fmt, head)        # the start is already here: instant
+            if resp is not None:
+                return resp
+        # Not on the PC yet: pass YouTube's file straight through while it downloads,
+        # so the song starts after the first few KB instead of after the whole file.
+        try:
+            resp = stream_through(vid, fmt)
+            if resp is not None:
+                if not request.headers.get("Range", "").startswith("bytes=0-1"):
+                    log(f"started {vid} from YouTube in {time.time() - t0:.1f}s")
+                return resp
+        except Exception:
+            pass
+        try:
+            p = download(vid, fmt)
+        except Exception as e:
+            return jsonify(error=str(e)[:300]), 502
+    if not p:
+        abort(502)
+    os.utime(p)
+    return send_file(p, mimetype=FORMATS[fmt][2], conditional=True)
+
+
+bg_downloads: set = set()
+
+
+def keep_copy(vid, fmt):
+    """Download the whole song in the background (once), for seeking and next time."""
+    key = (vid, fmt)
+    if key in bg_downloads or cached(vid, FORMATS[fmt][1]):
+        return
+    bg_downloads.add(key)
+
+    def run():
+        try:
+            download(vid, fmt)
+        except Exception:
+            pass
+        finally:
+            bg_downloads.discard(key)
+            HEADS.pop(key, None)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def parse_range(total):
+    m = re.match(r"bytes=(\d*)-(\d*)$", request.headers.get("Range", "").strip())
+    if not m or (not m.group(1) and not m.group(2)):
+        return 0, total - 1, False
+    if not m.group(1):                                     # "last N bytes"
+        return max(0, total - int(m.group(2))), total - 1, True
+    return int(m.group(1)), min(int(m.group(2)) if m.group(2) else total - 1, total - 1), True
+
+
+def serve_with_head(vid, fmt, head):
+    data, total, _ = head
+    start, end, partial = parse_range(total)
+    if start >= total:
+        return Response(status=416, headers={"Content-Range": f"bytes */{total}"})
+    keep_copy(vid, fmt)
+
+    def body():
+        if start < len(data):
+            yield data[start:min(end + 1, len(data))]
+        if end >= len(data):                                # the rest comes from YouTube
+            _, url, headers = resolve(vid, fmt)
+            with http.get(url, headers={**headers, "Range": f"bytes={max(start, len(data))}-{end}"},
+                          stream=True, timeout=15) as up:
+                for chunk in up.iter_content(64 * 1024):
+                    yield chunk
+    out = {"Accept-Ranges": "bytes", "Cache-Control": "no-store", "Content-Length": str(end - start + 1)}
+    if partial:
+        out["Content-Range"] = f"bytes {start}-{end}/{total}"
+    return Response(stream_with_context(body()), status=206 if partial else 200, headers=out, mimetype=FORMATS[fmt][2])
+
+
+def stream_through(vid, fmt):
+    _, url, headers = resolve(vid, fmt)
+    keep_copy(vid, fmt)
+    h = dict(headers)
+    if request.headers.get("Range"):
+        h["Range"] = request.headers["Range"]
+    up = http.get(url, headers=h, stream=True, timeout=15)
+    if up.status_code not in (200, 206):
+        up.close()
+        RESOLVED.pop((vid, fmt), None)
+        return None
+    out = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
+    for k in ("Content-Length", "Content-Range"):
+        if up.headers.get(k):
+            out[k] = up.headers[k]
+
+    def body():
+        try:
+            for chunk in up.iter_content(64 * 1024):
+                yield chunk
+        finally:
+            up.close()
+    return Response(stream_with_context(body()), status=up.status_code, headers=out, mimetype=FORMATS[fmt][2])
+
+
+@app.post("/api/screen-off")
+def screen_off():
+    """Turn off the PC's monitors (asked for from the phone). Runs the 'Waltz Screen Off' task,
+    which runs as the person logged in, since this background service can't reach the screen."""
+    if sys.platform != "win32":
+        return jsonify(error="Only works on Windows"), 501
+    import subprocess
+    r = subprocess.run(["schtasks", "/run", "/tn", "Waltz Screen Off"], capture_output=True, text=True,
+                       creationflags=0x08000000)
+    if r.returncode != 0:
+        return jsonify(error="Run start.bat once more to set this up"), 500
+    return jsonify(ok=True)
+
+
+# ======================= app files =======================
+_ver = {}
+
+
+def app_version():
+    """A fingerprint of the player page, so phones can tell when there's a newer one."""
+    f = STATIC / "index.html"
+    m = f.stat().st_mtime_ns
+    if _ver.get("m") != m:
+        raw = f.read_bytes()
+        _ver.update(m=m, raw=raw, v=hashlib.sha1(raw).hexdigest()[:12])
+    return _ver
+
+
+@app.get("/")
+def index():
+    v = app_version()
+    r = make_response(v["raw"].replace(b"__WALTZ_VER__", v["v"].encode()))
+    r.headers["Content-Type"] = "text/html; charset=utf-8"
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+@app.get("/api/version")
+def version():
+    return jsonify(v=app_version()["v"])
+
+
+@app.get("/<path:name>")
+def static_files(name):
+    resp = send_from_directory(STATIC, name, max_age=0 if name == "sw.js" else 3600)
+    return resp
+
+
+# ======================= control (for the "Tunes" desktop panel) =======================
+CONTROL_KEY_FILE = DATA / "control.key"
+if not CONTROL_KEY_FILE.exists():
+    CONTROL_KEY_FILE.write_text(secrets.token_hex(32), "utf-8")
+CONTROL_KEY = CONTROL_KEY_FILE.read_text("utf-8").strip()
+
+
+@app.post("/api/control/restart")
+def control_restart():
+    """Only the PC itself can do this: it needs the key stored in data/control.key."""
+    if not hmac.compare_digest(request.headers.get("X-Tunes-Key", ""), CONTROL_KEY):
+        abort(403)
+    threading.Timer(0.5, lambda: os._exit(0)).start()   # the service starts it again, updated
+    return jsonify(ok=True)
+
+
+def nightly_restart():
+    """Running as a service: restart every night at 4 AM so yt-dlp gets updated."""
+    started = time.time()
+    while True:
+        time.sleep(60)
+        t = time.localtime()
+        if t.tm_hour == 4 and time.time() - started > 3600:
+            print(time.strftime("[%Y-%m-%d %H:%M] Nightly restart to update yt-dlp"), flush=True)
+            os._exit(0)
+
+
+# ======================= automatic updates =======================
+# Waltz's newest version lives on GitHub (the repository named in service/update_from.txt).
+# Every 2 minutes the PC asks GitHub whether there's a newer one. If there is, it copies the
+# changed files in and restarts itself. Your music, playlists and password are never touched.
+UPDATE_FROM = BASE / "service" / "update_from.txt"
+UPDATE_SHA = DATA / "update_sha.txt"
+GH_TOKEN = DATA / "github_token.txt"          # only needed if the repository is private
+UPDATE_API = os.environ.get("WALTZ_UPDATE_API", "https://api.github.com")
+KEEP = ("data/", ".venv/", ".git/")
+KEEP_FILES = {"PASSWORD.txt", "service/env.bat", "service/run.bat"}   # run.bat is in use while Waltz runs
+last_audio = [0.0]
+
+
+def update_repo():
+    try:
+        r = UPDATE_FROM.read_text("utf-8").strip()
+    except OSError:
+        return ""
+    return r if re.fullmatch(r"[\w.-]+/[\w.-]+", r) else ""
+
+
+def check_update(repo):
+    import zipfile
+    h = {"User-Agent": "waltz-updater", "Accept": "application/vnd.github.sha"}
+    if GH_TOKEN.exists():
+        h["Authorization"] = "Bearer " + GH_TOKEN.read_text("utf-8").strip()
+    r = requests.get(f"{UPDATE_API}/repos/{repo}/commits/main", headers=h, timeout=20)
+    if r.status_code != 200:
+        return False
+    sha = r.text.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return False
+    have = UPDATE_SHA.read_text("utf-8").strip() if UPDATE_SHA.exists() else ""
+    if sha == have:
+        return False
+    h["Accept"] = "application/vnd.github+json"
+    z = requests.get(f"{UPDATE_API}/repos/{repo}/zipball/{sha}", headers=h, timeout=180)
+    z.raise_for_status()
+    changed = []
+    with zipfile.ZipFile(io.BytesIO(z.content)) as zf:
+        for info in zf.infolist():
+            if info.is_dir() or "/" not in info.filename:
+                continue
+            rel = info.filename.split("/", 1)[1]          # drop GitHub's "owner-repo-sha/" folder
+            parts = rel.split("/")
+            if not rel or rel.startswith(KEEP) or rel in KEEP_FILES or ".." in parts or ":" in rel:
+                continue
+            new = zf.read(info)
+            dest = BASE.joinpath(*parts)
+            if dest.exists() and dest.read_bytes() == new:
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(dest.name + ".new")
+            tmp.write_bytes(new)
+            os.replace(tmp, dest)
+            changed.append(rel)
+    UPDATE_SHA.write_text(sha, "utf-8")
+    if not changed:
+        return False
+    log(f"updated to version {sha[:7]}: " + ", ".join(changed))
+    if "requirements.txt" in changed:
+        import subprocess
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(BASE / "requirements.txt")])
+    # Only the player page changed: phones pick it up on their own, nothing to restart.
+    return any(not c.startswith("static/") for c in changed)
+
+
+def auto_update():
+    time.sleep(20)
+    while True:
+        repo = update_repo()
+        if repo:
+            try:
+                if check_update(repo):
+                    # Restart to finish, but not in the middle of someone's song.
+                    waited = 0
+                    while time.time() - last_audio[0] < 180 and waited < 1800:
+                        time.sleep(15); waited += 15
+                    log("restarting to finish the update")
+                    os._exit(0)
+            except Exception as e:
+                log(f"update check didn't work: {e}")
+        time.sleep(120)
+
+
+def keep_awake():
+    """Stop Windows from sleeping while Waltz is running."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+
+
+if __name__ == "__main__":
+    if "--set-password" in sys.argv:
+        CFG = set_password()
+    elif not CFG.get("hash"):
+        CFG = make_password()
+    if "--init" in sys.argv:   # first-time setup only: make the password, then stop
+        sys.exit(0)
+    if PW_TXT.exists():
+        print("  " + PW_TXT.read_text("utf-8").splitlines()[0].strip())
+        print("  (It's also saved in PASSWORD.txt in this folder.)\n")
+    TOKEN = hmac.new(bytes.fromhex(CFG["secret"]), b"tunes-login", "sha256").hexdigest()
+    keep_awake()
+    if os.environ.get("TUNES_SERVICE") == "1":
+        threading.Thread(target=nightly_restart, daemon=True).start()
+        threading.Thread(target=auto_update, daemon=True).start()
+        print(time.strftime("[%Y-%m-%d %H:%M] Waltz is running in the background on port ") + str(PORT), flush=True)
+    else:
+        print("  Waltz is running. Keep this window open (your PC won't sleep while it is).")
+        print("  Ctrl+C to stop.\n")
+    try:
+        from waitress import serve
+        serve(app, host="127.0.0.1", port=PORT, threads=32, channel_timeout=300)
+    except ImportError:
+        app.run(host="127.0.0.1", port=PORT, threaded=True)
