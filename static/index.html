@@ -149,6 +149,10 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 #sheet .hdr{display:flex;gap:12px;align-items:center;padding-bottom:12px;border-bottom:1px solid #ffffff1a;margin-bottom:6px}
 #toast{position:fixed;left:50%;bottom:calc(var(--sb) + 140px);transform:translateX(-50%);background:#fff;color:#000;padding:10px 16px;border-radius:8px;font-weight:600;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30;white-space:nowrap}
 #toast.show{opacity:1}
+#toast.undo{pointer-events:auto;display:flex;align-items:center;gap:14px}#toast.undo button{font:inherit;font-weight:700;color:var(--accent);padding:2px 0}
+.row,.card{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#pop{position:fixed;left:50%;top:38%;width:110px;height:110px;margin:-55px;z-index:20;pointer-events:none;opacity:0}#pop.go{animation:pop .7s ease-out}
+@keyframes pop{0%{opacity:0;transform:scale(.4)}25%{opacity:1;transform:scale(1.1)}60%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.15)}}
 #login{position:fixed;inset:0;background:#121212;z-index:40;display:none;flex-direction:column;align-items:center;justify-content:center;padding:30px;text-align:center}
 #login.show{display:flex}
 #login img{width:88px;height:88px;border-radius:20px;margin-bottom:18px}
@@ -301,6 +305,7 @@ button.offbadge{color:var(--gold2)}
       <div class="meta"><div class="t" id="fTitle"></div><div class="a" id="fArtist"></div></div>
       <button class="iconbtn" id="fDl" aria-label="Download"></button>
       <button class="iconbtn" id="fLike"></button>
+      <button class="iconbtn" id="fMore" aria-label="More" style="color:var(--ink);font-size:22px">⋯</button>
     </div>
     <input type="range" id="seek" min="0" max="1000" value="0">
     <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
@@ -328,7 +333,7 @@ button.offbadge{color:var(--gold2)}
 <div id="shade"></div>
 <div id="sheet"></div>
 <div id="listen"><button class="lclose" id="lClose" aria-label="Close">✕</button><div id="lBody"></div></div>
-<div id="toast"></div>
+<div id="toast"></div><div id="pop"></div>
 <audio id="audio" preload="auto" playsinline></audio>
 
 <script>
@@ -557,7 +562,7 @@ setInterval(() => { if (!document.hidden) pullLib(); }, 5000);
 addEventListener('focus', () => pullLib());
 const isLiked = id => lib.liked.some(t => t.id === id);
 function toggleLike(t) {
-  if (isLiked(t.id)) { lib.liked = lib.liked.filter(x => x.id !== t.id); toast('Removed from Liked Songs'); }
+  if (isLiked(t.id)) { const k = lib.liked.findIndex(x => x.id === t.id), was = lib.liked[k]; lib.liked = lib.liked.filter(x => x.id !== t.id); toast('Removed from Liked Songs', () => { if (!isLiked(t.id)) lib.liked.splice(k, 0, was); }); }
   else { lib.liked.unshift(slim(t)); autoSave(t); toast('Added to Liked Songs'); }
   save(); render(); updateNow();
 }
@@ -904,7 +909,8 @@ function trackMenu(tr, plId) {
   if (saved.has(tr.id)) opts.push(['⇪', 'Save to Files', () => saveToFiles(file)]);
   if (plId && !isSpecial(plId)) opts.push(['−', 'Remove from this playlist', () => {
     const pl = getPl(plId); const k = pl.tracks.findIndex(x => x.id === tr.id);
-    if (k > -1) pl.tracks.splice(k, 1); save(); render(); toast('Removed');
+    if (k < 0) return; const [was] = pl.tracks.splice(k, 1); save(); render();
+    toast('Removed from ' + pl.name, () => { if (!pl.tracks.some(x => x.id === was.id)) pl.tracks.splice(k, 0, was); });
   }]);
   sheetOpts(`<div class="hdr"><div class="cov" style="width:48px;height:48px;background-image:url('${artSrc(tr)}')"></div><div class="meta"><div class="t">${esc(tr.title)}</div><div class="a"><span>${esc(tr.artist)}${tr.album ? ' · ' + esc(tr.album) : ''}</span></div></div></div>`, opts);
 }
@@ -925,7 +931,8 @@ function plMenu(pl) {
   sheetOpts(`<div class="hdr"><b>${esc(pl.name)}</b></div>`, [
     ['✎', 'Rename', () => { const n = (prompt('Rename playlist', pl.name) || '').trim(); if (n) { pl.name = n; save(); render(); } }],
     ['≡', 'Add all to queue', () => { pl.tracks.forEach(addQueue); toast('Added to queue'); }],
-    ['🗑', 'Delete playlist', () => { if (confirm(`Delete "${pl.name}"?`)) { lib.playlists = lib.playlists.filter(p => p.id !== pl.id); save(); go({ name: 'library' }); } }],
+    ['🗑', 'Delete playlist', () => { const k = lib.playlists.indexOf(pl); lib.playlists = lib.playlists.filter(p => p.id !== pl.id); save(); go({ name: 'library' });
+      toast(`Deleted ${pl.name}`, () => { if (!lib.playlists.includes(pl)) lib.playlists.splice(k, 0, pl); }); }],
   ]);
 }
 function sheetOpts(head, opts) {
@@ -1270,6 +1277,30 @@ $('#mini').onclick = () => $('#full').classList.add('open');
 $('#fClose').onclick = () => $('#full').classList.remove('open', 'q');
 $('#fQueue').onclick = () => { $('#full').classList.remove('ly'); $('#fLyrics').classList.remove('on'); $('#full').classList.toggle('q'); renderQueue(); };
 $('#fLike').onclick = () => queue[qi] && toggleLike(queue[qi]);
+$('#fMore').onclick = () => queue[qi] && trackMenu(queue[qi]);
+let lastTap = 0;   // double-tap the artwork to like the song
+$('#full').addEventListener('click', e => {
+  if (!e.target.closest('#fArt, #fBg, #fShade') || !queue[qi]) return;
+  if (Date.now() - lastTap > 350) return void (lastTap = Date.now());
+  lastTap = 0; const t = queue[qi]; if (!isLiked(t.id)) toggleLike(t);
+  const p = $('#pop'); p.innerHTML = ICON.heartOn.replace('width="24" height="24"', 'width="110" height="110"'); p.classList.remove('go'); void p.offsetWidth; p.classList.add('go');
+});
+(() => {   // press and hold a song (or right-click on a computer) for its menu
+  let timer, fired = false, x0, y0;
+  const menuFor = el => { const list = lists[el.dataset.list], t = list?.[+el.dataset.i]; if (t) trackMenu(t, el.dataset.list === 'pl' ? view.id : null); };
+  const cancel = () => clearTimeout(timer);
+  $('#main').addEventListener('touchstart', e => {
+    const el = e.target.closest('[data-list]'); fired = false; if (!el || view.edit) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    timer = setTimeout(() => { fired = true; menuFor(el); }, 480);
+  }, { passive: true });
+  $('#main').addEventListener('touchmove', e => { if (Math.hypot(e.touches[0].clientX - x0, e.touches[0].clientY - y0) > 10) cancel(); }, { passive: true });
+  $('#main').addEventListener('touchend', cancel); $('#main').addEventListener('touchcancel', cancel);
+  // the tap that comes when the finger lifts must not play the song or close the menu that just opened
+  document.addEventListener('click', e => { if (fired) { fired = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('touchend', () => { if (fired) setTimeout(() => { fired = false; }, 600); }, true);
+  $('#main').addEventListener('contextmenu', e => { const el = e.target.closest('[data-list]'); if (!el || view.edit) return; e.preventDefault(); menuFor(el); });
+})();
 $('#bPlay').onclick = togglePlay; $('#bNext').onclick = () => next(false); $('#bPrev').onclick = prev;
 $('#bShuf').onclick = toggleShuffle; $('#bRep').onclick = cycleRepeat;
 
@@ -1313,11 +1344,16 @@ document.addEventListener('keydown', e => {   // on a computer
   else if (e.key === 'ArrowRight' && audio.duration) audio.currentTime = Math.min(audio.duration - 1, audio.currentTime + 10);
   else if (e.key === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 10);
   else if (e.key === 'Escape') { closeSheet(); $('#fClose').click(); }
+  else if (e.key === 'l' && queue[qi]) toggleLike(queue[qi]);
   else if (e.key === '/') { e.preventDefault(); go({ name: 'search' }); setTimeout(() => $('#sq')?.focus(), 50); }
 });
 
 let toastT;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1900); }
+function toast(msg, undo) {   // undo: a function; the toast then has an Undo button for a few seconds
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('undo', !!undo);
+  if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = e => { e.stopPropagation(); t.classList.remove('show', 'undo'); undo(); save(); render(); updateNow(); toast('Undone'); }; t.append(b); }
+  t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'undo'), undo ? 4500 : 1900);
+}
 
 /* ================= look ================= */
 const THEMES = {
