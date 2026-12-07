@@ -1,7 +1,8 @@
 """Falling notes: works out which notes are played in a song, so the player can show them.
 
 Uses the note-recognition model from Spotify's Basic Pitch (models/nmp.onnx, Apache-2.0, see
-models/LICENSE-basic-pitch.txt), run with onnxruntime. The steps around the model are a
+models/LICENSE-basic-pitch.txt), run with onnxruntime when the PC has it, or else with plain
+numpy (onnx_np.py, same results, slower). The steps around the model are a
 simplified copy of Basic Pitch's own (inference.py and note_creation.py)."""
 from pathlib import Path
 
@@ -16,13 +17,26 @@ _session = None
 
 
 def _model():
+    """A function: windows (n, samples, 1) -> (note, onset) arrays (n, frames, 88)."""
     global _session
     if _session is None:
-        import onnxruntime as ort
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 2      # leave the PC's other cores free for streaming
-        _session = ort.InferenceSession(str(MODEL), opts, providers=["CPUExecutionProvider"])
+        try:
+            import onnxruntime as ort
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 2      # leave the PC's other cores free for streaming
+            s = ort.InferenceSession(str(MODEL), opts, providers=["CPUExecutionProvider"])
+            _session = lambda w: s.run(["StatefulPartitionedCall:1", "StatefulPartitionedCall:2"], {"serving_default_input_2:0": w})
+            _session.engine = "onnxruntime"
+        except Exception:
+            import onnx_np
+            m = onnx_np.Model()
+            _session = lambda w: (lambda r: (r["note"], r["onset"]))(m.run(w))
+            _session.engine = "numpy"
     return _session
+
+
+def engine():
+    return _model().engine
 
 
 def activations(x):
@@ -31,14 +45,14 @@ def activations(x):
     hop = WINDOW - olap
     x = np.concatenate([np.zeros(olap // 2, "float32"), x.astype("float32")])
     notes, onsets = [], []
-    s = _model()
+    run = _model()
+    windows = []
     for i in range(0, len(x), hop):
         w = x[i:i + WINDOW]
-        if len(w) < WINDOW:
-            w = np.pad(w, (0, WINDOW - len(w)))
-        note, onset = s.run(["StatefulPartitionedCall:1", "StatefulPartitionedCall:2"],
-                            {"serving_default_input_2:0": w[None, :, None]})
-        notes.append(note[0]); onsets.append(onset[0])
+        windows.append(np.pad(w, (0, WINDOW - len(w))) if len(w) < WINDOW else w)
+    for a in range(0, len(windows), 8):          # a few windows at a time
+        note, onset = run(np.stack(windows[a:a + 8])[:, :, None])
+        notes.extend(note); onsets.extend(onset)
     n = OVERLAP // 2
     total = int(np.floor((len(x) - olap // 2) * FPS / SR))
     unwrap = lambda parts: np.concatenate([p[n:-n] for p in parts])[:total]

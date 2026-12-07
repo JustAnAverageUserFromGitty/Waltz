@@ -1253,7 +1253,7 @@ def make_pulse(vid, path):
     # then read its notes too, so aggressive notes are known and the notes screen opens instantly
     if notes_ready() and not (NOTES / f"{vid}.json").exists() and vid not in note_jobs:
         note_jobs.add(vid)
-        make_notes(vid, path)
+        note_pool.submit(make_notes, vid, path)
 
 
 @app.get("/api/pulse/<vid>")
@@ -1278,35 +1278,31 @@ def pulse(vid):
 # ======================= falling notes =======================
 NOTES = DATA / "notes"
 note_jobs: set = set()
-notes_setup = {"state": ""}      # "", "installing", "ready", "failed"
+notes_setup = {"state": ""}      # the faster engine: "", "installing", "done"
+note_pool = ThreadPoolExecutor(max_workers=1)   # its own queue: beats for the next song never wait behind notes
 
 
 def notes_ready():
-    """The note-recognition engine (onnxruntime) is installed only when first needed."""
-    if notes_setup["state"] in ("ready", "failed"):
-        return notes_setup["state"] == "ready"
+    """Notes can always be read: with onnxruntime if the PC has it (fast), or with plain numpy.
+    onnxruntime is installed in the background when missing, and tried again now and then."""
     try:
         import onnxruntime  # noqa: F401
-        notes_setup["state"] = "ready"
         return True
     except ImportError:
         pass
-    if notes_setup["state"] != "installing":
-        notes_setup["state"] = "installing"
+    if notes_setup["state"] != "installing" and time.time() - notes_setup.get("tried", 0) > 6 * 3600:
+        notes_setup["state"], notes_setup["tried"] = "installing", time.time()
 
         def install():
-            log("installing the note-recognition engine (one time)...")
             r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "onnxruntime"], capture_output=True)
-            try:
-                import importlib
-                importlib.invalidate_caches()
-                import onnxruntime  # noqa: F401
-                notes_setup["state"] = "ready"; log("note-recognition engine installed")
-            except Exception:
-                notes_setup["state"] = "failed"
-                log("couldn't install the note-recognition engine: " + (r.stderr or b"").decode(errors="replace")[-300:])
+            notes_setup["state"] = "done"
+            if r.returncode:
+                log("note reader: using the built-in (slower) engine; onnxruntime didn't install on this "
+                    f"Python ({sys.version.split()[0]}): " + (r.stderr or b"").decode(errors="replace").strip()[-200:])
+            else:
+                log("note reader: faster engine installed (used after the next restart)")
         threading.Thread(target=install, daemon=True).start()
-    return False
+    return True
 
 
 def make_notes(vid, path):
@@ -1335,16 +1331,13 @@ def song_notes(vid):
         r.headers["Content-Type"] = "application/json"
         r.headers["Cache-Control"] = "private, max-age=31536000"
         return r
-    if not notes_ready():
-        if notes_setup["state"] == "failed":
-            return jsonify(notes=[], error="The PC couldn't install the note engine"), 200
-        return jsonify(wait=True, setup=True), 202
+    notes_ready()
     src = cached(vid, "webm") or cached(vid, "m4a")
     if not src:
         keep_copy(vid, "opus")
     elif vid not in note_jobs:
         note_jobs.add(vid)
-        pulse_pool.submit(make_notes, vid, src)
+        note_pool.submit(make_notes, vid, src)
     return jsonify(wait=True), 202
 
 
