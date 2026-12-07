@@ -247,6 +247,9 @@ def merge_playlists(b, s, l):
     return out
 
 
+HISTORY = 300   # songs kept in your listening history
+
+
 def merge_lib(b, s, l):
     out = {**s, **l}
     out["liked"] = merge_tracks(b.get("liked") if b is not None else None, s.get("liked"), l.get("liked"), True)
@@ -259,11 +262,18 @@ def merge_lib(b, s, l):
     for k, v in (l.get("plays") or {}).items():
         plays[k] = max(plays.get(k, 0) + v - bp.get(k, 0), v, plays.get(k, 0)) if b is not None else max(v, plays.get(k, 0))
     out["plays"] = plays
+    # listening history: songs removed from it (or a cleared history) stay gone on every device,
+    # unless the song is played again later
+    # (the device that changed it last wins, so an Undo sticks too)
+    src = l if (l.get("histEdit") or 0) >= (s.get("histEdit") or 0) else s
+    cleared, off = src.get("histCleared") or 0, src.get("histOff") or {}
+    out["histCleared"], out["histOff"], out["histEdit"] = cleared, off, src.get("histEdit") or 0
     seen, rec = set(), []
     for t in sorted((l.get("recent") or []) + (s.get("recent") or []), key=lambda t: -(lp.get(t.get("id")) or 0)):
-        if t.get("id") not in seen:
-            seen.add(t.get("id")); rec.append(t)
-    out["recent"] = rec[:20]
+        i = t.get("id")
+        if i not in seen and (lp.get(i) or 0) > max(cleared, off.get(i) or 0):
+            seen.add(i); rec.append(t)
+    out["recent"] = rec[:HISTORY]
     return out
 
 
