@@ -740,11 +740,13 @@ def download(vid, fmt):
             _, url, headers = resolve(vid, fmt)
             with http.get(url, headers=headers, stream=True, timeout=20) as r:
                 r.raise_for_status()
+                want = int(r.headers.get("Content-Length") or 0)
                 with open(tmp, "wb") as f:
                     for chunk in r.iter_content(256 * 1024):
                         f.write(chunk)
-            if tmp.stat().st_size < 10000:
-                raise RuntimeError("file too small")
+            size = tmp.stat().st_size
+            if size < 10000 or (want and size != want):     # cut off partway: never keep half a song
+                raise RuntimeError("incomplete file")
             os.replace(tmp, CACHE / f"{vid}.{ext}")
         except Exception:
             tmp.unlink(missing_ok=True)
@@ -927,17 +929,34 @@ def serve_with_head(vid, fmt, head):
     start, end, partial = parse_range(total)
     if start >= total:
         return Response(status=416, headers={"Content-Range": f"bytes */{total}"})
-    keep_copy(vid, fmt)
+
+    up = None
+    if end >= len(data):                                    # the rest comes from YouTube
+        _, url, headers = resolve(vid, fmt)
+        up = http.get(url, headers={**headers, "Range": f"bytes={max(start, len(data))}-{end}"},
+                      stream=True, timeout=15)
+        # The rest must come from the very same file as the saved start. If YouTube's link
+        # expired, or now points at a different version of the song, the two halves don't
+        # fit together and the phone would "play" silence. Start over from YouTube instead.
+        if up.status_code != 206 or not up.headers.get("Content-Range", "").endswith(f"/{total}"):
+            if up.status_code != 206:
+                RESOLVED.pop((vid, fmt), None)
+            up.close()
+            HEADS.pop((vid, fmt), None)
+            log(f"{vid}: saved start didn't match YouTube's file, starting it fresh")
+            return None
 
     def body():
-        if start < len(data):
-            yield data[start:min(end + 1, len(data))]
-        if end >= len(data):                                # the rest comes from YouTube
-            _, url, headers = resolve(vid, fmt)
-            with http.get(url, headers={**headers, "Range": f"bytes={max(start, len(data))}-{end}"},
-                          stream=True, timeout=15) as up:
+        try:
+            if start < len(data):
+                yield data[start:min(end + 1, len(data))]
+            if up is not None:
                 for chunk in up.iter_content(64 * 1024):
                     yield chunk
+        finally:
+            if up is not None:
+                up.close()
+    keep_copy(vid, fmt)
     out = {"Accept-Ranges": "bytes", "Cache-Control": "no-store", "Content-Length": str(end - start + 1)}
     if partial:
         out["Content-Range"] = f"bytes {start}-{end}/{total}"
