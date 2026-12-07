@@ -1250,10 +1250,7 @@ def make_pulse(vid, path):
         (PULSE / f"{vid}.json").write_text('{"fps":30,"e":[],"h":[]}')
     finally:
         pulse_jobs.discard(vid)
-    # then read its notes too, so aggressive notes are known and the notes screen opens instantly
-    if notes_ready() and not (NOTES / f"{vid}.json").exists() and vid not in note_jobs:
-        note_jobs.add(vid)
-        note_pool.submit(make_notes, vid, path)
+    start_notes(vid, path)       # (normally already under way)
 
 
 @app.get("/api/pulse/<vid>")
@@ -1269,9 +1266,11 @@ def pulse(vid):
     src = cached(vid, "webm") or cached(vid, "m4a")
     if not src:
         keep_copy(vid, "opus")          # the PC needs the whole song first
-    elif vid not in pulse_jobs:
-        pulse_jobs.add(vid)
-        pulse_pool.submit(make_pulse, vid, src)
+    else:
+        if vid not in pulse_jobs:
+            pulse_jobs.add(vid)
+            pulse_pool.submit(make_pulse, vid, src)
+        start_notes(vid, src)       # notes at the same time, so aggressive notes are known sooner
     return jsonify(wait=True), 202
 
 
@@ -1305,19 +1304,30 @@ def notes_ready():
     return True
 
 
+def start_notes(vid, path):
+    if notes_ready() and not (NOTES / f"{vid}.json").exists() and vid not in note_jobs:
+        note_jobs.add(vid)
+        note_pool.submit(make_notes, vid, path)
+
+
 def make_notes(vid, path):
+    NOTES.mkdir(exist_ok=True)
+    part = NOTES / f"{vid}.part"
+
+    def save(f, d):
+        tmp = NOTES / f"{vid}.tmp"
+        tmp.write_text(json.dumps(d, separators=(",", ":")))
+        os.replace(tmp, f)
     try:
         import notes as nt
-        found = nt.transcribe(song_samples(path, nt.SR))
-        NOTES.mkdir(exist_ok=True)
-        tmp = NOTES / f"{vid}.tmp"
-        tmp.write_text(json.dumps({"notes": found}, separators=(",", ":")))
-        os.replace(tmp, NOTES / f"{vid}.json")
+        # the start of the song is saved first, so the notes show while the rest is read
+        found = nt.transcribe(song_samples(path, nt.SR), lambda ns, upto: save(part, {"notes": ns, "partial": upto}))
+        save(NOTES / f"{vid}.json", {"notes": found})
     except Exception as e:
         log(f"falling notes failed for {vid}: {e}")
-        NOTES.mkdir(exist_ok=True)
         (NOTES / f"{vid}.json").write_text('{"notes":[]}')
     finally:
+        part.unlink(missing_ok=True)
         note_jobs.discard(vid)
 
 
@@ -1336,9 +1346,16 @@ def song_notes(vid):
     src = cached(vid, "webm") or cached(vid, "m4a")
     if not src:
         keep_copy(vid, "opus")
-    elif vid not in note_jobs:
-        note_jobs.add(vid)
-        note_pool.submit(make_notes, vid, src)
+    else:
+        start_notes(vid, src)
+        part = NOTES / f"{vid}.part"
+        try:
+            r = make_response(part.read_bytes())       # the start of the song, while the rest is read
+            r.headers["Content-Type"] = "application/json"
+            r.headers["Cache-Control"] = "no-store"
+            return r
+        except OSError:
+            pass
     return jsonify(wait=True), 202
 
 

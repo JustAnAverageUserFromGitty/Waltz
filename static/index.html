@@ -1388,19 +1388,33 @@ new MutationObserver(pulseWake).observe($('#full'), { attributes: true, attribut
    light up while their note sounds, each note lands with a small burst, and big beats shake it. */
 const noteData = new Map();   // song id -> { notes } | { wait, setup } | { error }
 async function getNotes(id) {
-  if (noteData.has(id) && !noteData.get(id).wait) return;
-  if (noteData.get(id)?.busy) return;
-  noteData.set(id, { wait: true, busy: true });
-  for (let i = 0; i < 90 && queue[qi]?.id === id && ($('#full').classList.contains('nt') || beatsOn()); i++) {
+  const had = noteData.get(id);
+  if (had && !had.wait && !had.partial || had?.busy) return;
+  noteData.set(id, had?.partial ? { ...had, busy: true } : { wait: true, busy: true });
+  // The PC sends the start of the song first (partial), then the rest as it reads it
+  for (let i = 0; i < 400 && queue[qi]?.id === id && ($('#full').classList.contains('nt') || beatsOn()); i++) {
     try {
       const r = await api('/api/notes/' + id + '?v=2'), d = await r.json();
-      if (r.status === 200) { noteData.set(id, d.error ? { error: d.error } : { ...d, lo: lohi(d.notes), acc: noteAccents(d.notes, d.src === 'score') }); sheetGroups.id = null; return; }
-      noteData.set(id, { wait: true, busy: true, setup: d.setup });
+      if (r.status === 200) {
+        noteData.set(id, d.error ? { error: d.error } : { ...d, lo: lohi(d.notes), acc: noteAccents(d.notes, d.src === 'score'), busy: !!d.partial });
+        sheetGroups.id = null;
+        if (!d.partial) { if (beatsOn()) prepNext(); return; }
+      } else noteData.set(id, { wait: true, busy: true, setup: d.setup });
     } catch { if (!canStream()) break; }
-    await new Promise(r => setTimeout(r, 4000));
+    await new Promise(r => setTimeout(r, i < 20 ? 1500 : 3000));
   }
-  noteData.delete(id);
+  const now = noteData.get(id);
+  if (now?.partial) noteData.set(id, { ...now, busy: false }); else noteData.delete(id);
 }
+function prepNext() {
+  // once this song's notes are done, ask the PC to start on the next song's beats and notes
+  const n = queue[qi + 1];
+  if (n && canStream() && !noteData.has(n.id) && !prepNext.asked.has(n.id)) {
+    prepNext.asked.add(n.id);
+    api('/api/pulse/' + n.id + '?v=4').catch(() => {});
+  }
+}
+prepNext.asked = new Set();
 /* A score for this song: a MIDI file (e.g. downloaded from MuseScore) sent to the PC, which lines
    it up with the recording. Its notes then replace the ones the PC heard. */
 $('#notesScore').onclick = async () => {
@@ -1584,9 +1598,10 @@ function notesTick(now) {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const t = queue[qi], d = t && noteData.get(t.id), msg = $('#notesMsg');
-  if (t && !d) getNotes(t.id);
+  if (t && (!d || d.partial && !d.busy)) getNotes(t.id);
   msg.textContent = !t ? '' : !d || d.wait ? (!canStream() ? 'Needs your PC to work out the notes' : d?.setup ? 'Getting the note reader ready on your PC (one time, a minute or two)…' : 'Working out the notes…')
-    : d.error ? d.error : !d.notes.length ? 'No notes found in this song' : '';
+    : d.error ? d.error : d.partial && audio.currentTime > d.partial - 1 ? 'Reading this part of the song…'
+    : !d.notes.length ? (d.partial ? 'Reading the song…' : 'No notes found in this song') : '';
   $('#notesSrc').textContent = d?.src === 'score' ? `From your score · ${Math.round((d.match || 0) * 100)}% match` : d?.notes ? 'Notes your PC heard' : '';
   if (!d?.notes?.length) return;
   if (notesMode() === 'sheet') return drawSheet(g, W, H, d, now);

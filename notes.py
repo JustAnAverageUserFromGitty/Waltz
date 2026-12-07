@@ -39,8 +39,9 @@ def engine():
     return _model().engine
 
 
-def activations(x):
-    """x: mono float32 at SR. Returns (note, onset) matrices: frames x 88 piano keys, 0..1."""
+def activations(x, on_part=None):
+    """x: mono float32 at SR. Returns (note, onset) matrices: frames x 88 piano keys, 0..1.
+    on_part(note, onset), if given, is called with the matrices so far now and then on the way."""
     olap = OVERLAP * HOP
     hop = WINDOW - olap
     x = np.concatenate([np.zeros(olap // 2, "float32"), x.astype("float32")])
@@ -50,12 +51,14 @@ def activations(x):
     for i in range(0, len(x), hop):
         w = x[i:i + WINDOW]
         windows.append(np.pad(w, (0, WINDOW - len(w))) if len(w) < WINDOW else w)
-    for a in range(0, len(windows), 8):          # a few windows at a time
-        note, onset = run(np.stack(windows[a:a + 8])[:, :, None])
-        notes.extend(note); onsets.extend(onset)
     n = OVERLAP // 2
     total = int(np.floor((len(x) - olap // 2) * FPS / SR))
     unwrap = lambda parts: np.concatenate([p[n:-n] for p in parts])[:total]
+    for k, a in enumerate(range(0, len(windows), 8)):   # a few windows (~13 s) at a time
+        note, onset = run(np.stack(windows[a:a + 8])[:, :, None])
+        notes.extend(note); onsets.extend(onset)
+        if on_part and a + 8 < len(windows) and k in (0, 1) or on_part and k % 4 == 3:
+            on_part(unwrap(notes), unwrap(onsets))      # the start first, so it can be shown sooner
     return unwrap(notes), unwrap(onsets)
 
 
@@ -97,9 +100,17 @@ def find_notes(frames, onsets, onset_thresh=0.5, frame_thresh=0.3, min_len=11, e
     return out
 
 
-def transcribe(samples):
-    """samples: mono float32 at SR. Returns notes as [start s, length s, MIDI note, loudness 0-99]."""
-    frames, onsets = activations(samples)
+def transcribe(samples, on_part=None):
+    """samples: mono float32 at SR. Returns notes as [start s, length s, MIDI note, loudness 0-99].
+    on_part(notes, seconds), if given, gets the notes found so far while it works: everything that
+    starts before `seconds` (the last moments are left for the next part, as a note there may go on)."""
+    def part(f, o):
+        done = len(f) / FPS - 1.5
+        on_part([nt for nt in _to_notes(f, o) if nt[0] < done], round(done, 2))
+    return _to_notes(*activations(samples, part if on_part else None))
+
+
+def _to_notes(frames, onsets):
     times = frame_times(len(frames) + 1)
     notes = [[round(float(times[a]), 3), round(float(times[b] - times[a]), 3), k + 21, int(min(1, amp * 1.6) * 99)]
              for a, b, k, amp in find_notes(frames, onsets)]

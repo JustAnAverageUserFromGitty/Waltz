@@ -14,23 +14,35 @@ TYPES = {1: np.float32, 6: np.int32, 7: np.int64, 9: np.bool_, 11: np.float64}
 
 
 def _conv(x, w, b, a):
-    """2-D convolution, NCHW, one kernel position at a time (keeps memory small)."""
+    """2-D convolution, NCHW, as one matrix multiply per slice of the output (a few MB at a time)."""
     sh, sw = a.get("strides", [1, 1])
     pt, pl, pb, pr = a.get("pads", [0, 0, 0, 0])
     if a.get("group", 1) != 1 or a.get("dilations", [1, 1]) != [1, 1]:
         raise NotImplementedError("conv options")
     x = np.pad(x, ((0, 0), (0, 0), (pt, pb), (pl, pr)))
-    m, _, kh, kw = w.shape
+    m, c, kh, kw = w.shape
     n, _, h, wd = x.shape
     ho, wo = (h - kh) // sh + 1, (wd - kw) // sw + 1
-    out = np.zeros((n, m, ho, wo), np.float32)
-    for i in range(kh):
-        for j in range(kw):
-            patch = x[:, :, i:i + (ho - 1) * sh + 1:sh, j:j + (wo - 1) * sw + 1:sw]
-            out += np.einsum("mc,nchw->nmhw", w[:, :, i, j], patch, optimize=True)
+    if c == 1 and kh == 1 and sh == 1 and sw <= 4 and kw >= 64:
+        # a long 1-D filter over the sound itself: quicker as a product of spectra
+        size = 1 << int(np.ceil(np.log2(wd + kw)))
+        fx = np.fft.rfft(x[:, 0], size)                              # (n, h, f)
+        fw = np.conj(np.fft.rfft(w[:, 0, 0], size))                  # (m, f)
+        full = np.fft.irfft(fx[:, None] * fw[None, :, None], size)   # (n, m, h, size)
+        out = full[..., :(wo - 1) * sw + 1:sw].astype(np.float32)
+        return out + b.reshape(1, -1, 1, 1) if b is not None else out
+    win = np.lib.stride_tricks.sliding_window_view(x, (kh, kw), axis=(2, 3))[:, :, ::sh, ::sw][:, :, :ho, :wo]
+    wm = w.reshape(m, -1).T                              # (c*kh*kw, m)
+    out = np.empty((n, ho, wo, m), np.float32)
+    step = max(1, (8 << 20) // max(1, n * ho * c * kh * kw * 4))   # output columns per slice
+    for j in range(0, wo, step):
+        p = win[:, :, :, j:j + step]                     # (n, c, ho, cols, kh, kw)
+        p = np.ascontiguousarray(p.transpose(0, 2, 3, 1, 4, 5)).reshape(n, ho, p.shape[3], -1)
+        out[:, :, j:j + step] = p @ wm
+    out = out.transpose(0, 3, 1, 2)
     if b is not None:
-        out += b.reshape(1, -1, 1, 1)
-    return out
+        out = out + b.reshape(1, -1, 1, 1)
+    return np.ascontiguousarray(out)
 
 
 def _slice(x, starts, ends, axes=None, steps=None):
