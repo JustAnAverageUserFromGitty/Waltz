@@ -142,6 +142,9 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 #notesPane{flex:1;margin:12px -24px 10px;display:none;position:relative;min-height:0}#full.nt #notesPane{display:block}#full.nt #fArt{display:none}
 #notesCv{position:absolute;inset:0;width:100%;height:100%}
 #fFrom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
+#notesMode{position:absolute;top:0;right:24px;display:flex;gap:2px;background:#0006;border:1px solid var(--line);border-radius:16px;padding:2px}
+#notesMode button{font:inherit;font-size:12px;font-weight:600;color:var(--sub);padding:4px 11px;border-radius:14px}
+#notesMode button.on{background:var(--ink);color:#1f1b16}
 #notesMsg{position:absolute;left:24px;right:24px;top:40%;text-align:center;color:var(--sub);font-size:14px;line-height:1.5}
 #lyricsPane .ln{font-size:24px;font-weight:700;line-height:1.3;margin:0 0 14px;color:#ffffff59;transition:color .25s}
 #lyricsPane .ln.on{color:#fff}#lyricsPane.plain .ln{color:#fff;font-size:20px}
@@ -315,7 +318,8 @@ button.offbadge{color:var(--gold2)}
     <div id="fArt" class="cov"></div>
     <div id="queuePane"></div>
     <div id="lyricsPane"></div>
-    <div id="notesPane"><canvas id="notesCv"></canvas><div id="notesMsg"></div></div>
+    <div id="notesPane"><canvas id="notesCv"></canvas><div id="notesMsg"></div>
+      <div id="notesMode"><button data-nm="keys">Keys</button><button data-nm="sheet">Sheet</button></div></div>
     <div class="frow">
       <div class="meta"><div class="t" id="fTitle"></div><div class="a" id="fArtist"></div></div>
       <button class="iconbtn" id="fDl" aria-label="Download"></button>
@@ -1383,6 +1387,101 @@ function lohi(ns) {   // the keyboard: whole octaves around the notes used, at l
   return [lo, hi];
 }
 const isBlack = p => [1, 3, 6, 8, 10].includes(p % 12);
+const notesMode = () => localStorage.getItem('notesMode') || 'keys';
+const paintMode = () => document.querySelectorAll('#notesMode button').forEach(b => b.classList.toggle('on', b.dataset.nm === notesMode()));
+$('#notesMode').onclick = e => { const b = e.target.closest('[data-nm]'); if (b) { localStorage.setItem('notesMode', b.dataset.nm); paintMode(); } };
+paintMode();
+/* Sheet view: the notes on a grand staff, scrolling sideways. Each note writes itself in as it's
+   played: a bright flash (bigger for loud chords) that settles to the ink colour. Notes still to
+   come are faint ghosts. The notes are where they're played in time (there are no bar lines or
+   note values: those would need the printed score). */
+const LETTER = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6], SHARP = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
+const diat = p => Math.floor(p / 12) * 7 + LETTER[p % 12];   // steps on the staff (C4 = 35)
+let sheetGroups = { id: null, list: [] };
+function chordsOf(id, ns) {   // notes starting together on the same staff make one chord (one stem)
+  if (sheetGroups.id === id) return sheetGroups.list;
+  const list = [];
+  for (const staff of [1, 0]) {   // 1 = treble (middle C and up), 0 = bass
+    let cur = null;
+    for (const n of ns) {
+      if ((n[2] >= 60 ? 1 : 0) !== staff) continue;
+      if (cur && n[0] - cur.t < 0.045) cur.notes.push(n);
+      else { cur = { t: n[0], staff, notes: [n] }; list.push(cur); }
+    }
+  }
+  list.sort((a, b) => a.t - b.t);
+  for (const c of list) { c.loud = Math.max(...c.notes.map(n => n[3])) / 99; c.end = Math.max(...c.notes.map(n => n[0] + n[1])); }
+  sheetGroups = { id, list };
+  return list;
+}
+function drawSheet(g, W, H, d, now) {
+  const tNow = audio.currentTime || 0, css = getComputedStyle(document.documentElement);
+  const acc = css.getPropertyValue('--accent').trim() || '#c69b5a', ink = css.getPropertyValue('--ink').trim() || '#f3ead8';
+  // a slow, drifting nebula behind the music
+  const drift = now / 9000;
+  for (const [cx, cy, r, a] of [[0.25 + 0.08 * Math.sin(drift), 0.35, 0.7, 0.22], [0.75 + 0.06 * Math.cos(drift * 1.3), 0.65, 0.6, 0.16]]) {
+    const gr = g.createRadialGradient(cx * W, cy * H, 0, cx * W, cy * H, r * Math.max(W, H));
+    gr.addColorStop(0, acc); gr.addColorStop(1, 'transparent'); g.globalAlpha = a + 0.12 * kick; g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  }
+  g.globalAlpha = 1;
+  if (typeof shake === 'number' && shake > 0.05) g.translate((Math.random() - 0.5) * 3 * shake, (Math.random() - 0.5) * 3 * shake);
+  const gap = Math.max(6, Math.min(11, H / 24)), half = gap / 2;          // space between staff lines
+  const mid = H * 0.5, trebleBottom = mid - 2 * gap, bassTop = mid + 2 * gap;
+  const yOf = (dd, staff) => staff ? trebleBottom - (dd - 37) * half : bassTop - (dd - 33) * half;   // E4 = 37, A3 = 33
+  const px = Math.max(60, Math.min(110, W / 4.5)), playX = W * 0.3, xOf = t => playX + (t - tNow) * px;
+  // staves
+  g.strokeStyle = ink; g.globalAlpha = 0.55; g.lineWidth = 1;
+  for (let i = 0; i < 5; i++) for (const y of [trebleBottom - i * gap, bassTop + i * gap]) { g.beginPath(); g.moveTo(0, Math.round(y) + 0.5); g.lineTo(W, Math.round(y) + 0.5); g.stroke(); }
+  g.globalAlpha = 1;
+  const groups = chordsOf(queue[qi]?.id, d.notes);
+  let a = 0, b = groups.length; while (a < b) { const m = (a + b) >> 1; if (groups[m].t < tNow - playX / px - 1) a = m + 1; else b = m; }
+  const hw = gap * 0.66, hh = gap * 0.46;
+  for (let i = a; i < groups.length; i++) {
+    const c = groups[i], x = xOf(c.t); if (x > W + 40) break;
+    const age = tNow - c.t;                           // < 0: still to come
+    let col = ink, alpha, glow = 0;
+    if (age < 0) alpha = 0.14;
+    else { const k = Math.min(1, age / 0.7); alpha = 1 - 0.15 * k; glow = (1 - k) * (8 + 22 * c.loud); col = k < 0.35 ? '#ffffff' : ink; }
+    g.globalAlpha = alpha; g.fillStyle = col; g.strokeStyle = col;
+    if (glow) { g.shadowColor = acc; g.shadowBlur = glow; }
+    const ds = c.notes.map(n => diat(n[2])), top = Math.max(...ds), bot = Math.min(...ds);
+    const centre = c.staff ? 41 : 29, up = (top + bot) / 2 < centre;
+    // how long each note lasts: a faint line after it
+    g.lineWidth = 1.5; const tailA = g.globalAlpha;
+    g.globalAlpha = tailA * 0.35;
+    for (const n of c.notes) { const y = yOf(diat(n[2]), c.staff); g.beginPath(); g.moveTo(x + hw, y); g.lineTo(Math.max(x + hw, xOf(n[0] + n[1])), y); g.stroke(); }
+    g.globalAlpha = tailA;
+    // ledger lines
+    g.lineWidth = 1.2;
+    for (const dd of ds) {
+      const lines = [];
+      if (c.staff) { for (let l = 35; l >= dd; l -= 2) lines.push(l); for (let l = 47; l <= dd; l += 2) lines.push(l); }
+      else { for (let l = 35; l <= dd; l += 2) lines.push(l); for (let l = 23; l >= dd; l -= 2) lines.push(l); }
+      for (const l of lines) { const y = yOf(l, c.staff); g.beginPath(); g.moveTo(x - hw * 1.6, y); g.lineTo(x + hw * 1.6, y); g.stroke(); }
+    }
+    // note heads, sharps, and one stem per chord
+    let sharpN = 0;
+    for (const n of [...c.notes].sort((p, q) => q[2] - p[2])) {
+      const dd = diat(n[2]), y = yOf(dd, c.staff), shift = ds.includes(dd + 1) && dd % 2 ? hw * 1.9 : 0;   // seconds side by side
+      g.beginPath(); g.ellipse(x + shift, y, hw, hh, -0.35, 0, 2 * Math.PI); g.fill();
+      if (SHARP[n[2] % 12]) {   // sharps close together in a chord step further left
+        g.font = `${gap * 1.5}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText('♯', x - hw * (2.3 + 1.5 * (sharpN++ % 3)), y);
+      }
+    }
+    g.lineWidth = 1.4; g.beginPath();
+    if (up) { g.moveTo(x + hw * 0.92, yOf(bot, c.staff)); g.lineTo(x + hw * 0.92, yOf(top, c.staff) - gap * 3.4); }
+    else { g.moveTo(x - hw * 0.92, yOf(top, c.staff)); g.lineTo(x - hw * 0.92, yOf(bot, c.staff) + gap * 3.4); }
+    g.stroke(); g.shadowBlur = 0;
+  }
+  g.globalAlpha = 1;
+  // the brace and the line joining the two staves at the left
+  g.strokeStyle = ink; g.globalAlpha = 0.7; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(6.5, trebleBottom - 4 * gap); g.lineTo(6.5, bassTop + 4 * gap); g.stroke();
+  // where "now" is
+  const pg = g.createLinearGradient(playX - 30, 0, playX + 2, 0); pg.addColorStop(0, 'transparent'); pg.addColorStop(1, acc);
+  g.globalAlpha = 0.18; g.fillStyle = pg; g.fillRect(playX - 30, trebleBottom - 6 * gap, 32, 16 * gap); g.globalAlpha = 1;
+}
 let notesRun = false, bursts = [];
 $('#fNotes').onclick = () => {
   const f = $('#full'); f.classList.remove('q', 'ly'); $('#fLyrics').classList.remove('on'); f.classList.toggle('nt');
@@ -1409,6 +1508,7 @@ function notesTick(now) {
   msg.textContent = !t ? '' : !d || d.wait ? (!canStream() ? 'Needs your PC to work out the notes' : d?.setup ? 'Getting the note reader ready on your PC (one time, a minute or two)…' : 'Working out the notes…')
     : d.error ? d.error : !d.notes.length ? 'No notes found in this song' : '';
   if (!d?.notes?.length) return;
+  if (notesMode() === 'sheet') return drawSheet(g, W, H, d, now);
   const css = getComputedStyle(document.documentElement), acc = css.getPropertyValue('--accent').trim() || '#c69b5a', acc2 = css.getPropertyValue('--gold2').trim() || '#e8c98a';
   const [lo, hi] = d.lo, whites = []; for (let p = lo; p <= hi; p++) if (!isBlack(p)) whites.push(p);
   const kh = Math.min(90, H * 0.2), fall = H - kh, ww = W / whites.length, bw = ww * 0.6, AHEAD = 2.6;
