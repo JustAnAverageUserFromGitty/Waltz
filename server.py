@@ -1129,10 +1129,11 @@ def keep_copy(vid, fmt):
 # ======================= beat pulses =======================
 # The phone makes the artwork pulse and hit with the music. Working that out takes a few seconds
 # per song, so the PC does it once (from its copy of the song) and keeps the result.
-PULSE = DATA / "pulse2"   # (2: bass hits only; the first version's folder is removed)
-if (DATA / "pulse").exists():
-    import shutil
-    shutil.rmtree(DATA / "pulse", ignore_errors=True)
+PULSE = DATA / "pulse3"   # (3: bass hits and hi-hat ticks; older versions' folders are removed)
+for _old in ("pulse", "pulse2"):
+    if (DATA / _old).exists():
+        import shutil
+        shutil.rmtree(DATA / _old, ignore_errors=True)
 PULSE_FPS = 30
 pulse_jobs: set = set()
 pulse_pool = ThreadPoolExecutor(max_workers=1)
@@ -1153,19 +1154,40 @@ def song_samples(path, sr):
     return np.concatenate(out) if out else np.zeros(0, "float32")
 
 
-def pulse_data(path):
-    """Loudness (for the artwork's swell) and bass hits (for its impacts): kick drums, bass drops.
-    Only the bass counts, so cymbals, vocals and chords don't set off impacts."""
+def pick_hits(onset, share, energy, min_share, min_gap):
+    """Peaks of an onset curve that stand out from what's around them, in a band that really has
+    sound in it. Strengths are compared with the song's usual hit, so steady beats look the same."""
     import numpy as np
-    sr, fps, n = 11025, PULSE_FPS, 1024
+    strong = np.percentile(energy, 95) or 1
+    pad = np.pad(onset, 15, mode="edge")
+    local = np.median(np.lib.stride_tricks.sliding_window_view(pad, 31), axis=1)
+    found, last = [], -99
+    for i in range(1, len(onset) - 2):
+        v = onset[i]
+        if (v >= onset[i - 1] and v > onset[i + 1] and v > local[i] + 0.2 and v > 0.3 and i - last >= min_gap
+                and share[i + 1] > min_share and energy[i + 1] > 0.15 * strong):
+            found.append((i, v)); last = i
+    if not found:
+        return []
+    usual = float(np.median([v for _, v in found])) or 1
+    return [[i, int(min(1.0, v / usual / 1.25) * 99)] for i, v in found]
+
+
+def pulse_data(path):
+    """Loudness (for the artwork's swell), bass hits (its impacts: kick drums, bass drops) and
+    hi-hat ticks (a lighter shimmer). Each is found in its own band, so cymbals don't count as
+    bass and the bass doesn't count as hi-hats."""
+    import numpy as np
+    sr, fps, n = 22050, PULSE_FPS, 2048      # high enough to hear hi-hats (up to 11 kHz)
     x = song_samples(path, sr).astype("float32")
     hop = sr / fps
     count = int((len(x) - n) / hop)
     if count < fps:
         return {"fps": fps, "e": [], "h": []}
     window = np.hanning(n).astype("float32")
-    e, low_flux, low_e, all_e = (np.zeros(count) for _ in range(4))
-    prev = None
+    e, low_flux, low_e, all_e, hi_flux, hi_e = (np.zeros(count) for _ in range(6))
+    hi_band = slice(int(6000 / (sr / n)), n // 2)                    # 6-11 kHz: hi-hats, shakers
+    prev = prev_hi = None
     for a in range(0, count, 2048):     # in blocks, to keep memory small
         starts = (np.arange(a, min(count, a + 2048)) * hop).astype(int)
         frames = x[starts[:, None] + np.arange(n)]
@@ -1176,29 +1198,19 @@ def pulse_data(path):
         low_flux[a:a + len(starts)] = np.maximum(0, bass - before).sum(1)
         low_e[a:a + len(starts)] = power[:, 2:13].sum(1)
         all_e[a:a + len(starts)] = power[:, 2:].sum(1)
-        prev = bass[-1:]
+        high = np.log1p(1e4 * power[:, hi_band])
+        hi_before = np.vstack([prev_hi if prev is not None else high[:1], high[:-1]])
+        hi_flux[a:a + len(starts)] = np.maximum(0, high - hi_before).mean(1)
+        hi_e[a:a + len(starts)] = power[:, hi_band].sum(1)
+        prev, prev_hi = bass[-1:], high[-1:]
     db = 20 * np.log10(e + 1e-6)
     lo, hi = np.percentile(db, 10), np.percentile(db, 99)
     loud = np.clip((db - lo) / max(hi - lo, 1e-3), 0, 1)
 
-    onset = low_flux / (np.percentile(low_flux, 99) or 1)
-    share = low_e / (all_e + 1e-9)                              # how much of the sound is bass
-    strong = np.percentile(low_e, 95) or 1
-    pad = np.pad(onset, 15, mode="edge")
-    local = np.median(np.lib.stride_tricks.sliding_window_view(pad, 31), axis=1)
-    found, last = [], -99
-    for i in range(1, count - 2):
-        v = onset[i]
-        if (v >= onset[i - 1] and v > onset[i + 1] and v > local[i] + 0.2 and v > 0.3 and i - last >= 5
-                and share[i + 1] > 0.2 and low_e[i + 1] > 0.15 * strong):    # a real bass hit, not noise
-            found.append((i, v)); last = i
-    hits = []
-    if found:
-        # strength compared with this song's usual bass hit, so steady kicks all look the same
-        usual = float(np.median([v for _, v in found])) or 1
-        hits = [[i, int(min(1.0, v / usual / 1.25) * 99)] for i, v in found]
+    hits = pick_hits(low_flux / (np.percentile(low_flux, 99) or 1), low_e / (all_e + 1e-9), low_e, 0.2, 5)
+    ticks = pick_hits(hi_flux / (np.percentile(hi_flux, 99) or 1), hi_e / (all_e + 1e-9), hi_e, 0.01, 3)
     # lag: a frame is measured over its whole length, so its sound is centred a little later
-    return {"fps": fps, "lag": round(n / 2 / sr, 3), "e": [int(v * 99) for v in loud], "h": hits}
+    return {"fps": fps, "lag": round(n / 2 / sr, 3), "e": [int(v * 99) for v in loud], "h": hits, "t": ticks}
 
 
 def make_pulse(vid, path):
