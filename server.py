@@ -657,7 +657,7 @@ def _ydl(fmt, fast):
     cache = _tl.__dict__.setdefault("ydl", {})
     key = (fmt, fast)
     if key not in cache:
-        opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": FORMATS[fmt][0]}
+        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0]}
         if fast:
             opts["extractor_args"] = {"youtube": {"skip": ["hls", "dash", "translated_subs"]}}
         cache[key] = yt_dlp.YoutubeDL(opts)
@@ -717,7 +717,7 @@ def resolve(vid, fmt):
 def _download_ytdlp(vid, fmt):
     """The old, always-works way: let yt-dlp do everything."""
     fmt_str, ext, _ = FORMATS[fmt]
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": fmt_str,
+    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": fmt_str,
             "outtmpl": str(CACHE / f"{vid}.%(ext)s")}
     with yt_dlp.YoutubeDL(opts) as y:
         info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
@@ -1143,7 +1143,8 @@ if __name__ == "__main__":
         CFG = make_password()
     if "--init" in sys.argv:   # first-time setup only: make the password, then stop
         sys.exit(0)
-    if PW_TXT.exists():
+    # Show the password in the window when run by hand, but never write it into the log.
+    if PW_TXT.exists() and os.environ.get("TUNES_SERVICE") != "1":
         print("  " + PW_TXT.read_text("utf-8").splitlines()[0].strip())
         print("  (It's also saved in PASSWORD.txt in this folder.)\n")
     TOKEN = hmac.new(bytes.fromhex(CFG["secret"]), b"tunes-login", "sha256").hexdigest()
