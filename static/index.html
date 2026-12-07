@@ -1260,23 +1260,29 @@ audio.addEventListener('play', () => { pausedAt = 0; volCtx?.resume().catch(() =
    Computers: the audio element's own volume. iPhone ignores that, so there the sound goes through a
    Web Audio gain instead, set up only once you move the slider below 100%. */
 let volCtx = null, volGain = null;
-const volNative = (() => { const v = audio.volume; try { audio.volume = 0.5; } catch {} const ok = audio.volume === 0.5; audio.volume = v; return ok; })();
+// (iPhones and iPads may claim to take a volume and then ignore it, so they are recognised by name)
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const volNative = !isIOS && (() => { const v = audio.volume; try { audio.volume = 0.5; } catch {} const ok = audio.volume === 0.5; audio.volume = v; return ok; })();
+function volSetup() {   // must run inside a tap, or iPhone keeps the sound engine switched off
+  if (volNative || volGain) return volCtx?.resume().catch(() => {});
+  try {
+    volCtx = new (window.AudioContext || window.webkitAudioContext)();
+    volGain = volCtx.createGain(); volGain.gain.value = (+$('#vol').value / 100) ** 2;
+    volCtx.createMediaElementSource(audio).connect(volGain).connect(volCtx.destination);
+    volCtx.resume().catch(() => {});
+  } catch { volCtx = volGain = null; }
+}
 function setVol(pct) {
   const g = (pct / 100) ** 2;   // feels even across the slider
   if (volNative) { audio.volume = g; return; }
-  if (!volGain) {
-    if (pct >= 100) return;
-    try {
-      volCtx = new (window.AudioContext || window.webkitAudioContext)();
-      volGain = volCtx.createGain(); volCtx.createMediaElementSource(audio).connect(volGain).connect(volCtx.destination);
-    } catch { volCtx = volGain = null; return; }
-  }
-  volGain.gain.value = g; volCtx.resume().catch(() => {});
+  if (!volGain) { if (pct >= 100) return; volSetup(); if (!volGain) return; }
+  volGain.gain.value = g; if (volCtx.state !== 'running') volCtx.resume().catch(() => {});
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && volCtx && !audio.paused) volCtx.resume().catch(() => {}); });
 $('#vol').value = localStorage.getItem('vol') || 100;
+$('#vol').addEventListener('pointerdown', volSetup); $('#vol').addEventListener('touchstart', volSetup, { passive: true });
 $('#vol').addEventListener('input', () => { localStorage.setItem('vol', $('#vol').value); setVol(+$('#vol').value); });
-if (+$('#vol').value < 100) { if (volNative) setVol(+$('#vol').value); else addEventListener('pointerdown', () => setVol(+$('#vol').value), { once: true }); }   // iPhone needs a tap first
+if (+$('#vol').value < 100) { if (volNative) setVol(+$('#vol').value); else addEventListener('touchend', () => { volSetup(); setVol(+$('#vol').value); }, { once: true }); }   // iPhone needs a tap first
 function applyMix() { try { if (navigator.audioSession) navigator.audioSession.type = localStorage.getItem('mix') === '1' ? 'ambient' : 'playback'; } catch {} }
 applyMix();
 audio.addEventListener('ended', () => {
