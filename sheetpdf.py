@@ -11,18 +11,34 @@ NEAR = 0.25
 WIDTH = 1240          # page pictures this many pixels wide (A4 at about 150 dpi)
 
 
-def render(pdf, out_dir):
-    """Saves each page as out_dir/p1.png, p2.png...; returns [(width, height, grey array)]."""
+def render(pdf):
+    """Each page as a grey picture WIDTH wide, to find the bars on: [(width, height, grey array)].
+    (Bar places are in these pixels; the pictures themselves aren't kept.)"""
     import pymupdf
     pages = []
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
-        for i, page in enumerate(doc):
+        for page in doc:
             zoom = WIDTH / page.rect.width
             pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
-            pix.save(str(out_dir / f"p{i + 1}.png"))
             g = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
             pages.append((pix.width, pix.height, g.copy()))
     return pages
+
+
+def page_png(pdf_path, n, width):
+    """Page n (from 0) drawn from the PDF, `width` pixels wide: sharp at the phone's own screen
+    size, and small (16 shades of grey are plenty for printed music)."""
+    import io
+    import pymupdf
+    from PIL import Image
+    with pymupdf.open(str(pdf_path)) as doc:
+        page = doc[n]
+        zoom = width / page.rect.width
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
+        im = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+    out = io.BytesIO()
+    im.quantize(16).save(out, "PNG", optimize=True)
+    return out.getvalue()
 
 
 def _runs(mask):

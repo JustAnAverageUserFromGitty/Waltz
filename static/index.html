@@ -1385,7 +1385,7 @@ async function getNotes(id) {
   const had = noteData.get(id);
   if (had && !had.wait || had?.busy) return;
   noteData.set(id, { wait: true, busy: true });
-  for (let i = 0; i < 90 && queue[qi]?.id === id && (i === 0 || $('#full').classList.contains('nt')); i++) {
+  for (let i = 0; i < 90 && queue[qi]?.id === id; i++) {   // (until it's ready, while this song plays)
     try {
       const r = await api('/api/sheet/' + id + sheetQuery(queue[qi])), d = await r.json();
       if (r.status !== 202) { noteData.set(id, d); notesButton(); if (d.classical !== false) prepNext(); return; }
@@ -1462,7 +1462,8 @@ function notesTick() {
   const img = $('#sheetImg');
   if (sheetAt.id !== t.id || sheetAt.page !== b.page) {   // turn the page
     sheetAt = { id: t.id, page: b.page, top: -1 };
-    img.src = `/api/sheet/${t.id}/p${b.page + 1}.png`;
+    const w = Math.ceil($('#sheetView').clientWidth * (devicePixelRatio || 1) / 200) * 200;   // sharp on this screen
+    img.src = `/api/sheet/${t.id}/p${b.page + 1}.png?w=${w}`;
     $('#sheetPageN').textContent = `Page ${b.page + 1} of ${d.pages.length}`;
   }
   const scale = img.clientWidth / d.pages[b.page][0];

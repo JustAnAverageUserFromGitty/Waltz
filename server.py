@@ -1344,7 +1344,8 @@ def mutopia_score(title, artist, album, duration):
     if not best:
         return None
     _, sc, piece, name = best
-    pdf = classical.pdf(piece, name, MUTOPIA)
+    classical.pdf(piece, name, MUTOPIA)
+    pdf = MUTOPIA / piece["p"] / f"{name}.pdf"             # (kept there; pages are drawn from it)
     return pdf, sc, {"by": "Mutopia", "title": piece["t"], "composer": piece["n"],
                      "link": classical.index()["source"] + piece["p"] + "/"}
 
@@ -1358,7 +1359,7 @@ def build_sheet(vid):
     try:
         mine = SHEETS / f"{vid}.pdf"
         if mine.exists():
-            pdf, sc, info = mine.read_bytes(), None, {"by": None}
+            pdf, sc, info = mine, None, {"by": None}
             mid = SHEETS / f"{vid}.mid"                     # (from MuseScore: the bar timings)
             if mid.exists():
                 import midi
@@ -1370,16 +1371,15 @@ def build_sheet(vid):
                 (SHEETS / f"{vid}.json").write_text(json.dumps(out))
                 return
             pdf, sc, info = found
-        sh.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
-        pages = sheetpdf.render(pdf, folder)
+        sh.rmtree(folder, ignore_errors=True)                 # (page pictures of older versions)
+        pages = sheetpdf.render(pdf.read_bytes())
         bars = sheetpdf.layout(pages)
         if not bars:
             raise ValueError("no bars found on the pages")
         start, stop = music_span(vid, duration)
         end = max(n[0] + n[1] for n in sc["notes"]) if sc else 0
         sheetpdf.timing(bars, sc["bars"] if sc else None, start, stop, end)
-        out = {"pages": [[w, h] for w, h, _ in pages], "bars": bars, **info}
+        out = {"pages": [[w, h] for w, h, _ in pages], "bars": bars, **info, "file": str(pdf)}
         tmp = SHEETS / f"{vid}.tmp"
         tmp.write_text(json.dumps(out, separators=(",", ":")))
         os.replace(tmp, SHEETS / f"{vid}.json")
@@ -1418,6 +1418,7 @@ def song_sheet(vid):
         return jsonify(classical=False)
     if done.exists() and vid not in sheet_jobs:
         d = json.loads(done.read_text())
+        d.pop("file", None)
         # pieces it couldn't find, or couldn't get: look again after a day (an hour for errors)
         if not (d.get("none") or d.get("error")) or time.time() - done.stat().st_mtime < (3600 if d.get("error") else 86400):
             r = jsonify(d)
@@ -1431,12 +1432,17 @@ def song_sheet(vid):
 
 @app.get("/api/sheet/<vid>/p<int:n>.png")
 def sheet_page(vid, n):
+    """A page of the sheet music, drawn from its PDF at the size the phone asks for."""
     if not ID_RE.match(vid):
         abort(404)
-    f = SHEETS / vid / f"p{n}.png"
-    if not f.exists():
+    try:
+        import sheetpdf
+        pdf = Path(json.loads((SHEETS / f"{vid}.json").read_text())["file"])
+        width = max(400, min(2400, int(request.args.get("w") or 1240)))
+        r = make_response(sheetpdf.page_png(pdf, n - 1, width))
+    except (OSError, KeyError, ValueError, IndexError):
         abort(404)
-    r = send_file(f, mimetype="image/png")
+    r.headers["Content-Type"] = "image/png"
     r.headers["Cache-Control"] = "private, max-age=86400"
     return r
 
