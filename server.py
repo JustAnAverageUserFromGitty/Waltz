@@ -1129,8 +1129,8 @@ def keep_copy(vid, fmt):
 # ======================= beat pulses =======================
 # The phone makes the artwork pulse and hit with the music. Working that out takes a few seconds
 # per song, so the PC does it once (from its copy of the song) and keeps the result.
-PULSE = DATA / "pulse3"   # (3: bass hits and hi-hat ticks; older versions' folders are removed)
-for _old in ("pulse", "pulse2"):
+PULSE = DATA / "pulse4"   # (4: + aggressive notes; older versions' folders are removed)
+for _old in ("pulse", "pulse2", "pulse3"):
     if (DATA / _old).exists():
         import shutil
         shutil.rmtree(DATA / _old, ignore_errors=True)
@@ -1173,6 +1173,26 @@ def pick_hits(onset, share, energy, min_share, min_gap):
     return [[i, int(min(1.0, v / usual / 1.25) * 99)] for i, v in found]
 
 
+def pick_accents(flux, db, loud):
+    """Aggressive notes: attacks that hit much harder than this song's usual ones, and suddenly get
+    louder (a forceful chord, a slammed note, a hit in the orchestra), whatever instrument plays."""
+    import numpy as np
+    onset = flux / (np.percentile(flux, 99) or 1)
+    pad = np.pad(onset, 15, mode="edge")
+    local = np.median(np.lib.stride_tricks.sliding_window_view(pad, 31), axis=1)
+    peaks = [i for i in range(6, len(onset) - 3)
+             if onset[i] >= onset[i - 1] and onset[i] > onset[i + 1] and onset[i] > local[i] + 0.15]
+    if not peaks:
+        return []
+    bar = np.percentile([onset[i] for i in peaks], 65)            # the hardest third of attacks...
+    out, last = [], -99
+    for i in peaks:
+        jump = db[i + 1:i + 4].max() - db[i - 6:i].min()          # ...that make it suddenly louder...
+        if onset[i] >= bar and jump >= 4 and loud[i + 1] >= 0.5 and i - last >= 6:   # ...and are loud
+            out.append([i, int(min(1.0, onset[i] / (bar * 1.6)) * 99)]); last = i
+    return out
+
+
 def pulse_data(path):
     """Loudness (for the artwork's swell), bass hits (its impacts: kick drums, bass drops) and
     hi-hat ticks (a lighter shimmer). Each is found in its own band, so cymbals don't count as
@@ -1185,9 +1205,9 @@ def pulse_data(path):
     if count < fps:
         return {"fps": fps, "e": [], "h": []}
     window = np.hanning(n).astype("float32")
-    e, low_flux, low_e, all_e, hi_flux, hi_e = (np.zeros(count) for _ in range(6))
+    e, low_flux, low_e, all_e, hi_flux, hi_e, all_flux = (np.zeros(count) for _ in range(7))
     hi_band = slice(int(6000 / (sr / n)), n // 2)                    # 6-11 kHz: hi-hats, shakers
-    prev = prev_hi = None
+    prev = prev_hi = prev_all = None
     for a in range(0, count, 2048):     # in blocks, to keep memory small
         starts = (np.arange(a, min(count, a + 2048)) * hop).astype(int)
         frames = x[starts[:, None] + np.arange(n)]
@@ -1202,15 +1222,19 @@ def pulse_data(path):
         hi_before = np.vstack([prev_hi if prev is not None else high[:1], high[:-1]])
         hi_flux[a:a + len(starts)] = np.maximum(0, high - hi_before).mean(1)
         hi_e[a:a + len(starts)] = power[:, hi_band].sum(1)
-        prev, prev_hi = bass[-1:], high[-1:]
+        whole = np.log1p(1e4 * power[:, 2:])
+        w_before = np.vstack([prev_all if prev is not None else whole[:1], whole[:-1]])
+        all_flux[a:a + len(starts)] = np.maximum(0, whole - w_before).mean(1)
+        prev, prev_hi, prev_all = bass[-1:], high[-1:], whole[-1:]
     db = 20 * np.log10(e + 1e-6)
     lo, hi = np.percentile(db, 10), np.percentile(db, 99)
     loud = np.clip((db - lo) / max(hi - lo, 1e-3), 0, 1)
 
     hits = pick_hits(low_flux / (np.percentile(low_flux, 99) or 1), low_e / (all_e + 1e-9), low_e, 0.2, 5)
     ticks = pick_hits(hi_flux / (np.percentile(hi_flux, 99) or 1), hi_e / (all_e + 1e-9), hi_e, 0.01, 3)
+    accents = pick_accents(all_flux, db, loud)
     # lag: a frame is measured over its whole length, so its sound is centred a little later
-    return {"fps": fps, "lag": round(n / 2 / sr, 3), "e": [int(v * 99) for v in loud], "h": hits, "t": ticks}
+    return {"fps": fps, "lag": round(n / 2 / sr, 3), "e": [int(v * 99) for v in loud], "h": hits, "t": ticks, "a": accents}
 
 
 def make_pulse(vid, path):
@@ -1226,6 +1250,10 @@ def make_pulse(vid, path):
         (PULSE / f"{vid}.json").write_text('{"fps":30,"e":[],"h":[]}')
     finally:
         pulse_jobs.discard(vid)
+    # then read its notes too, so aggressive notes are known and the notes screen opens instantly
+    if notes_ready() and not (NOTES / f"{vid}.json").exists() and vid not in note_jobs:
+        note_jobs.add(vid)
+        make_notes(vid, path)
 
 
 @app.get("/api/pulse/<vid>")
