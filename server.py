@@ -1178,8 +1178,14 @@ def _ydl_get(url, headers):
         return None
 
 
+AVAILABLE_AT: dict = {}   # audio link -> when YouTube lets it be downloaded (after the ad's time)
+
+
 def yt_open(url, headers, start, end=None):
     """Asks YouTube for the first piece from `start` (to `end` at most): the response, or None."""
+    wait = AVAILABLE_AT.get(url, 0) + 0.3 - time.time()
+    if wait > 0:
+        time.sleep(min(wait, 60))
     stop = start + YT_PIECE - 1 if end is None else min(end, start + YT_PIECE - 1)
     # (no compression, as yt-dlp asks when it downloads a song: YouTube refused some of Waltz's asks)
     h = {**headers, "Accept-Encoding": "identity", "Range": f"bytes={start}-{stop}"}
@@ -1480,8 +1486,16 @@ def resolve(vid, fmt):
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e2)[:300]}")
                     raise
         proto = info.get("protocol") or ""
+        held = (info.get("available_at") or 0) - time.time()
+        if held > 0 and info.get("url"):
+            # YouTube holds the audio link back for as long as the ad before the video would play,
+            # and refuses it (403) until then. Waltz now waits for that instead of being refused.
+            if len(AVAILABLE_AT) > 400:
+                AVAILABLE_AT.clear()
+            AVAILABLE_AT[info["url"]] = info["available_at"]
         pot = "" if way == "quick" else (", signed in" if has_cookies() else ", with a PO token" if POT_UP[0] else ", no PO token helper yet")
-        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'}, the {way} way{pot})")
+        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'}, the {way} way{pot})"
+            + (f"; YouTube holds it back {held:.0f}s more, for an ad" if held > 0 else ""))
         if not info.get("url"):
             raise RuntimeError("no audio link")
         if proto != "https":
@@ -1866,7 +1880,8 @@ def pace_background():
     with _bg_lock:
         while True:
             wait_for_foreground()
-            left = _bg_last[0] + BG_GAP - time.time()
+            # (signed in, YouTube doesn't bot-check lookups, so they can come a bit closer together)
+            left = _bg_last[0] + (min(BG_GAP, 5) if has_cookies() else BG_GAP) - time.time()
             if left <= 0:
                 break
             time.sleep(min(left, 1))
