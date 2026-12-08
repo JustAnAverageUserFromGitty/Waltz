@@ -434,6 +434,10 @@ def secs(length):
 
 def norm(t, video_id=None):
     artists = ", ".join(a["name"] for a in (t.get("artists") or []) if a.get("name"))
+    if t.get("videoId") and t.get("title"):
+        if len(META) > 5000:
+            META.clear()
+        META[t["videoId"]] = (t["title"], artists.split(",")[0])
     album = (t.get("album") or {}).get("name", "") if isinstance(t.get("album"), dict) else ""
     vid = t.get("counterpart", {}).get("videoId") if t.get("counterpart") else None
     return {"id": video_id or t["videoId"], "title": t.get("title") or "Unknown",
@@ -1675,34 +1679,54 @@ def started():
     return jsonify(ok=True)
 
 
-AGE_RE = re.compile(r"confirm your age|age[- ]restricted|inappropriate for some users", re.I)
+AGE_RE = re.compile(r"confirm your age|confirmed as adults|age[- ]restricted|inappropriate for some users", re.I)
 STAND_IN: dict = {}       # age-restricted video -> another upload of the same song (or None: none found)
 
 
 def stand_in(vid):
     """An age-restricted video (YouTube plays those only to accounts confirmed as adults): the
     same song as another upload, usually the plain audio from the artist's "- Topic" channel,
-    which YouTube doesn't age-restrict."""
-    if vid in STAND_IN:
+    which YouTube doesn't age-restrict. (Found nothing: asked again after 10 minutes.)"""
+    if vid in STAND_IN and (STAND_IN[vid] or time.time() - NO_STAND.get(vid, 0) < 600):
         return STAND_IN[vid]
-    alt = None
+    alt, names = None, []
+    if vid in META:                                   # the name it had in the search results
+        names.append(META[vid])
     try:
-        tracks = yt.get_watch_playlist(videoId=vid, limit=1).get("tracks") or []
-        me = next((t for t in tracks if t.get("videoId") == vid), tracks[0] if tracks else None)
-        if me:
-            title, artist = me.get("title") or "", ((me.get("artists") or [{}])[0].get("name") or "")
-            for r in yt.search(f"{title} {artist}", filter="songs", limit=10):
-                a = ((r.get("artists") or [{}])[0].get("name") or "")
-                if r.get("videoId") and r["videoId"] != vid and core(r.get("title")) == core(title) \
-                        and simple(a) == simple(artist):
-                    alt = r["videoId"]
-                    break
+        d = (yt.get_song(vid) or {}).get("videoDetails") or {}
+        if d.get("title"):
+            names.append((d["title"], re.sub(r"\s*(- Topic|VEVO)$", "", d.get("author") or "")))
     except Exception as e:
-        log(f"{vid}: couldn't look for another upload of it: {e}")
+        log(f"{vid}: couldn't get its name from YouTube: {str(e)[:150]}")
+    for title, artist in names:
+        want, who = core(title), simple(f"{title} {artist}")
+        if not want:
+            continue
+        try:
+            results = yt.search(f"{JUNK.sub('', title)} {artist}".strip(), filter="songs", limit=10)
+        except Exception as e:
+            log(f"{vid}: couldn't look for another upload of it: {str(e)[:150]}")
+            continue
+        for r in results:
+            got = core(r.get("title"))
+            names_r = [simple(x.get("name")) for x in r.get("artists") or [] if x.get("name")]
+            if r.get("videoId") and r["videoId"] != vid and got and (got in want or want in got) \
+                    and (not names_r or any(n and n in who for n in names_r)):
+                alt = r["videoId"]
+                break
+        if alt:
+            break
     STAND_IN[vid] = alt
+    if not alt:
+        NO_STAND[vid] = time.time()
     log(f"{vid}: YouTube only plays it to accounts confirmed as adults; "
-        + (f"playing the same song from another upload ({alt}) instead" if alt else "no other upload of it found"))
+        + (f"playing the same song from another upload ({alt}) instead" if alt else
+           f"no other upload of it found (looked for: {'; '.join(f'{t} by {a}' for t, a in names) or 'no name'})"))
     return alt
+
+
+NO_STAND: dict = {}
+META: dict = {}           # vid -> (title, artist) as YouTube Music listed it (for stand_in)
 
 
 FAILED: dict = {}         # vid -> (when, error): a song YouTube just refused, not asked about again for a minute
@@ -2124,6 +2148,8 @@ def download(vid, fmt):
             f = FAILED.get(vid)
             if f and time.time() - f[0] < 60 and f[2:] == ("all",):
                 raise RuntimeError(f[1])            # both ways failed just now: don't ask YouTube again yet
+            if AGE_RE.search(str(e)) and not STAND_IN.get(vid):
+                raise                               # yt-dlp would be refused the same way
             try:
                 _download_ytdlp(vid, fmt)
             except Exception as e2:
