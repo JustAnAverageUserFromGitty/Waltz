@@ -41,6 +41,7 @@ echo     3   Show the log ^(what Waltz has been doing^)
 echo     4   Open the Waltz folder
 echo     5   Listen on this PC ^(opens the Waltz player^)
 echo     6   Turn off the screen ^(Waltz keeps playing^)
+echo     7   Put the Waltz app on the desktop and Start menu
 echo     U   Update now ^(get the newest Waltz from GitHub^)
 echo     R   Refresh
 echo     Q   Close this window ^(Waltz keeps running^)
@@ -55,6 +56,7 @@ if "%PICK%"=="3" goto log
 if "%PICK%"=="4" goto folder
 if "%PICK%"=="5" goto openapp
 if "%PICK%"=="6" goto screenoff
+if "%PICK%"=="7" goto makeapp
 if /i "%PICK%"=="Q" exit /b
 if /i "%PICK%"=="U" goto update
 goto menu
@@ -66,6 +68,13 @@ echo.
 echo   Checking GitHub for a newer Waltz...
 rem All on one line on purpose: this file may be replaced by the update while it runs.
 (curl -s -m 200 -X POST -H "X-Tunes-Key: %KEY%" http://127.0.0.1:8765/api/control/update > "%TEMP%\waltz_update.txt" || echo   Waltz isn't running, so it can't update. Use option 1 to start it.> "%TEMP%\waltz_update.txt") & type "%TEMP%\waltz_update.txt" & echo. & findstr /c:"Restarting" "%TEMP%\waltz_update.txt" >nul && (ping -n 21 127.0.0.1 >nul) & pause & start "" "%~f0" & exit
+
+:makeapp
+echo.
+%PS% "%~dp0service\make_app.ps1"
+echo.
+pause
+goto menu
 
 :screenoff
 echo.

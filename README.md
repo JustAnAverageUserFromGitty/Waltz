@@ -133,6 +133,14 @@ installed on the PC.
 To refresh the Mutopia catalogue: `python tools/mutopia_index.py path/to/MutopiaProject` (a checkout
 of github.com/MutopiaProject/MutopiaProject).
 
+## Waltz on the PC itself
+
+- **As an app:** in Waltz Control pick **7**. A **Waltz** icon appears on your desktop and in the Start menu. It
+  opens Waltz in its own window (no address bar or tabs), with its own taskbar icon; the keyboard's media keys
+  and Windows' volume pop-up control it. To pin it, right-click its taskbar icon > Pin to taskbar.
+- **In a browser:** open http://127.0.0.1:8765 on the PC (or your Waltz address anywhere else).
+- Both are the same Waltz as on the phone: search, library, settings, the version badge, Discord.
+
 ## Discord
 
 While Discord is open on the PC, your Discord profile shows what you play on Waltz ("Listening to…", with the

@@ -3557,6 +3557,12 @@ if __name__ == "__main__":
     if os.environ.get("WALTZ_NO_POT") != "1":
         threading.Thread(target=pot_keeper, daemon=True).start()
     threading.Thread(target=tidy_keeper, daemon=True).start()
+    try:   # the Waltz app's icon on the PC (Waltz Control > 7 puts the app on the desktop)
+        ico = DATA / "waltz.ico"
+        if not ico.exists():
+            Image.open(STATIC / "icon.png").convert("RGBA").save(ico, sizes=[(256, 256), (64, 64), (48, 48), (32, 32), (16, 16)])
+    except Exception:
+        pass
     if os.environ.get("WALTZ_DISCORD") != "0" and DISCORD_APP:
         threading.Thread(target=discord_keeper, daemon=True).start()
     if os.environ.get("TUNES_SERVICE") == "1":
