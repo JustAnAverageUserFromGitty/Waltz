@@ -1286,8 +1286,21 @@ COOKIES = DATA / "youtube_cookies.txt"
 _cookie_note = [None]
 
 
+def has_cookies():
+    return COOKIES.is_file() and COOKIES.stat().st_size > 100
+
+
+def first_clients():
+    """The apps the full way asks as first. Signed in, YouTube's TV app alone is enough: one ask
+    instead of three or four, and it needs no PO token."""
+    return SIGNED_IN_CLIENTS if has_cookies() else PO_FIRST
+
+
+SIGNED_IN_CLIENTS = ["tv_downgraded"]
+
+
 def with_cookies(opts):
-    have = COOKIES.is_file() and COOKIES.stat().st_size > 100
+    have = has_cookies()
     if have != _cookie_note[0]:
         _cookie_note[0] = have
         log("YouTube account: signed in with data\\youtube_cookies.txt" if have else
@@ -1312,7 +1325,7 @@ def _new_ydl(fmt, fast):
                                               "player_skip": ["webpage", "js", "initial_data"],
                                               "skip": ["hls", "dash", "translated_subs"]}}
     elif fast == "po":
-        opts["extractor_args"] = {"youtube": {"player_client": PO_FIRST}}
+        opts["extractor_args"] = {"youtube": {"player_client": first_clients()}}
     elif fast == "po_all":
         opts["extractor_args"] = {"youtube": {"player_client": PO_CLIENTS}}
     if fast is not True:
@@ -1322,7 +1335,7 @@ def _new_ydl(fmt, fast):
 
 def ydl_info(fmt, fast, url):
     """yt-dlp's details for a link, from a warm yt-dlp if one is free."""
-    fast = fast or ("po" if POT_UP[0] else False)      # the full way also asks as the apps that use PO tokens
+    fast = fast or ("po" if POT_UP[0] or has_cookies() else False)      # the full way also asks as the apps that use PO tokens
     key = (fmt, fast)
     # Only the quick way reuses a warm yt-dlp. The full way starts afresh each time: its links
     # come with a PO token for that one lookup, and links from a reused yt-dlp were refused (403).
@@ -1436,11 +1449,11 @@ def resolve(vid, fmt):
             try:
                 info = ydl_info(fmt, False, f"https://music.youtube.com/watch?v={vid}")
             except Exception as e:
-                if not POT_UP[0] or PO_FIRST == PO_CLIENTS:
+                if not POT_UP[0] or first_clients() == PO_CLIENTS:
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s, no PO token helper yet): {str(e)[:300]}")
                     raise
-                # the mobile site alone didn't work: ask as all of yt-dlp's apps
-                log(f"{vid}: the mobile site way didn't work ({time.time() - t0:.1f}s): {str(e)[:150]}")
+                # the first app alone didn't work: ask as all of yt-dlp's apps
+                log(f"{vid}: asking as {', '.join(first_clients())} didn't work ({time.time() - t0:.1f}s): {str(e)[:150]}")
                 way = "full (all apps)"
                 try:
                     info = ydl_info(fmt, "po_all", f"https://music.youtube.com/watch?v={vid}")
@@ -1448,7 +1461,7 @@ def resolve(vid, fmt):
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e2)[:300]}")
                     raise
         proto = info.get("protocol") or ""
-        pot = "" if way == "quick" else (", with a PO token" if POT_UP[0] else ", no PO token helper yet")
+        pot = "" if way == "quick" else (", signed in" if has_cookies() else ", with a PO token" if POT_UP[0] else ", no PO token helper yet")
         log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'}, the {way} way{pot})")
         if not info.get("url"):
             raise RuntimeError("no audio link")
@@ -1700,7 +1713,8 @@ def _download_ytdlp(vid, fmt):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": fmt_str,
             "outtmpl": str(CACHE / f"{vid}.dl.%(ext)s")}
     info = None
-    tries = ([PO_FIRST] if PO_FIRST == PO_CLIENTS else [PO_FIRST, PO_CLIENTS]) if POT_UP[0] else [None]
+    first = first_clients()
+    tries = ([first] if first == PO_CLIENTS else [first, PO_CLIENTS]) if POT_UP[0] or first != PO_FIRST else [None]
     for clients in tries:
         if clients:
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
