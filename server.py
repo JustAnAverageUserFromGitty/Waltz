@@ -1475,13 +1475,22 @@ _cookie_note = [None]
 
 def has_cookies():
     """Signed in to YouTube (and the account isn't resting after YouTube rate-limited it)."""
-    return time.time() >= RATE_UNTIL[0] and COOKIES.is_file() and COOKIES.stat().st_size > 100
+    if time.time() < RATE_UNTIL[0]:
+        return False
+    if RATE_UNTIL[0]:
+        RATE_UNTIL[0] = 0.0
+        log("the account's rest is over: signed in to YouTube again")
+    return COOKIES.is_file() and COOKIES.stat().st_size > 100
 
 
 # YouTube limits how many songs one account looks up ("The current session has been rate-limited by
 # YouTube for up to an hour"). Asking again while limited only keeps it limited, so then Waltz goes on
 # signed out (the way it worked before the account) until the hour is up.
-RATE_UNTIL = [0.0]
+RATE_FILE = DATA / "account_rest.txt"      # (kept across restarts, so a restart doesn't cut the rest short)
+try:
+    RATE_UNTIL = [float(RATE_FILE.read_text().strip() or 0)]
+except (OSError, ValueError):
+    RATE_UNTIL = [0.0]
 LIMIT_RE = re.compile(r"rate-limited|not a bot", re.I)
 
 
@@ -1490,8 +1499,13 @@ def note_limit(e):
     if not LIMIT_RE.search(str(e)) or not has_cookies():
         return False
     RATE_UNTIL[0] = time.time() + 3600
-    log("YouTube rate-limited the account (too many songs looked up): Waltz goes on signed out for an "
-        "hour, so the limit can wear off. Songs take a few seconds longer meanwhile")
+    try:
+        RATE_FILE.write_text(str(RATE_UNTIL[0]))
+    except OSError:
+        pass
+    log("YouTube rate-limited the account (too many songs looked up): Waltz goes on signed out until "
+        f"{time.strftime('%H:%M', time.localtime(RATE_UNTIL[0]))}, so the limit can wear off. "
+        "Songs take a few seconds longer meanwhile")
     return True
 
 
