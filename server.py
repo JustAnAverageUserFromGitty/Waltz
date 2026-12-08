@@ -1657,7 +1657,52 @@ def started():
     return jsonify(ok=True)
 
 
+AGE_RE = re.compile(r"confirm your age|age[- ]restricted|inappropriate for some users", re.I)
+STAND_IN: dict = {}       # age-restricted video -> another upload of the same song (or None: none found)
+
+
+def stand_in(vid):
+    """An age-restricted video (YouTube plays those only to accounts confirmed as adults): the
+    same song as another upload, usually the plain audio from the artist's "- Topic" channel,
+    which YouTube doesn't age-restrict."""
+    if vid in STAND_IN:
+        return STAND_IN[vid]
+    alt = None
+    try:
+        tracks = yt.get_watch_playlist(videoId=vid, limit=1).get("tracks") or []
+        me = next((t for t in tracks if t.get("videoId") == vid), tracks[0] if tracks else None)
+        if me:
+            title, artist = me.get("title") or "", ((me.get("artists") or [{}])[0].get("name") or "")
+            for r in yt.search(f"{title} {artist}", filter="songs", limit=10):
+                a = ((r.get("artists") or [{}])[0].get("name") or "")
+                if r.get("videoId") and r["videoId"] != vid and core(r.get("title")) == core(title) \
+                        and simple(a) == simple(artist):
+                    alt = r["videoId"]
+                    break
+    except Exception as e:
+        log(f"{vid}: couldn't look for another upload of it: {e}")
+    STAND_IN[vid] = alt
+    log(f"{vid}: YouTube only plays it to accounts confirmed as adults; "
+        + (f"playing the same song from another upload ({alt}) instead" if alt else "no other upload of it found"))
+    return alt
+
+
 def resolve(vid, fmt):
+    try:
+        return _resolve(STAND_IN.get(vid) or vid, fmt)
+    except Exception as e:
+        if not AGE_RE.search(str(e)) or STAND_IN.get(vid):
+            raise
+        alt = stand_in(vid)
+        if not alt:
+            raise RuntimeError("YouTube only plays this one to accounts confirmed as adults, "
+                               "and there's no other upload of it") from e
+        hit = _resolve(alt, fmt)
+        RESOLVED[(vid, fmt)] = hit
+        return hit
+
+
+def _resolve(vid, fmt):
     """Ask YouTube where the audio file is (the quick way: well under a second; the full way:
     ~2 s). Remembered for 3 hours."""
     key = (vid, fmt)
@@ -1694,6 +1739,8 @@ def resolve(vid, fmt):
                 studio_result(True)
                 PAGE_FAILS[0] = 0
             except Exception as e:
+                if AGE_RE.search(str(e)):        # just this video: resolve() plays another upload of it
+                    raise
                 studio_result(False)
                 if SKIP_PAGE[0] and has_cookies():
                     PAGE_FAILS[0] += 1
@@ -1991,7 +2038,7 @@ def _download_ytdlp(vid, fmt):
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
         try:
             with yt_dlp.YoutubeDL(with_cookies(opts)) as y:
-                info = y.extract_info(full_url(vid), download=True)
+                info = y.extract_info(full_url(STAND_IN.get(vid) or vid), download=True)
             break
         except Exception:
             if clients is tries[-1]:
