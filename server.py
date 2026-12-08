@@ -1179,6 +1179,14 @@ def tidy_storage():
     sheet music files not used lately, and the oldest pictures past the limit. Then the songs
     (prune_cache). Says in the log how much it freed."""
     freed, kept_back = 0, []
+    old_log = DATA / "tunes.old.log"           # the log from before the last 5 MB (the current one stays)
+    if old_log.exists():
+        try:
+            n = old_log.stat().st_size
+            old_log.unlink()
+            freed += n
+        except OSError:
+            pass
     for name in OLD_DIRS:
         p = DATA / name
         if p.exists():
@@ -1222,6 +1230,15 @@ def tidy_storage():
     if kept_back:
         log(f"storage: couldn't delete the old folders {', '.join(kept_back)} in data (in use, or OneDrive?): "
             "they're safe to delete by hand")
+    return freed, kept_back
+
+
+@app.post("/api/tidy")
+def tidy_now():
+    """Settings > Clean up the PC: the same clean-up as every 6 hours, right now."""
+    freed, kept_back = tidy_storage()
+    return jsonify(freed_mb=round(freed / 1024 / 1024, 1), kept_back=kept_back,
+                   data_mb=round(_size(DATA) / 1024 / 1024))
 
 
 def tidy_keeper():

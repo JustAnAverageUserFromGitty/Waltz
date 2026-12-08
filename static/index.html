@@ -833,6 +833,7 @@ function render() {
       <h2>Your PC</h2>
       <div class="set"><button class="item" data-pclog><span>PC log<br><span class="muted" style="font-size:12px">What your PC has been doing, like why a song didn't play. Copy it to send to whoever helps you</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-backups><span>Library backups<br><span class="muted" style="font-size:12px">Your PC saves your liked songs and playlists every day they change. Bring back a playlist, or everything, from any of the last 30 days</span></span><span class="muted">›</span></button></div>
+      <div class="set"><button class="item" data-tidy><span>Clean up the PC<br><span class="muted" style="font-size:12px">Removes what Waltz no longer needs from the PC: old folders, old logs, pictures and songs past their limits. (Waltz also does this every 6 hours.)</span></span><span class="muted">🧹</span></button></div>
       <div class="set"><button class="item" data-screenoff><span>Turn off the PC screen<br><span class="muted" style="font-size:12px">For bedtime: the monitors go dark and Waltz keeps running. Move the mouse to turn them back on.</span></span><span class="muted">☾</span></button></div>
       <div class="set"><div class="item"><span>Audio quality</span><span class="muted">High · ${fmt === 'opus' ? 'Opus' : 'AAC'}</span></div>
         <div class="item"><span>Version<br><span class="muted" style="font-size:12px" id="vernotes"></span></span><span class="muted" id="vername" style="white-space:nowrap;margin-left:12px">…</span></div></div>`;
@@ -993,6 +994,7 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-autosave]')) { localStorage.setItem('autosave', autoSaveOn() ? '0' : '1'); toast(autoSaveOn() ? 'Songs you play, like or add will be saved' : 'Songs will stream — tap Download to save'); return render(); }
   if (t.closest('[data-pickme]')) return pickForMe();
   if (t.closest('[data-screenoff]')) return pcScreenOff();
+  if (t.closest('[data-tidy]')) return pcTidy();
   if (t.closest('[data-smart]')) { localStorage.setItem('smart', smartOn() ? '0' : '1'); smartDownloads(); return render(); }
   if (t.closest('[data-retry]')) { toast('Checking…'); return checkPC().then(d => d ? (d.authed ? 0 : showLogin()) : toast(navigator.onLine ? "Still can't reach your PC" : "You're offline")); }
   const th = t.closest('[data-theme]');
@@ -1406,6 +1408,16 @@ function setSleep(min) {
 function checkSleep() {
   if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; audio.pause(); toast('Sleep timer: paused'); }
   showSleep();
+}
+async function pcTidy() {
+  if (!canStream()) return toast("Can't reach your PC");
+  toast('Cleaning up the PC…');
+  try {
+    const r = await api('/api/tidy', { method: 'POST' }); const d = await r.json().catch(() => ({}));
+    if (!r.ok) return toast("Couldn't clean up the PC");
+    toast(d.kept_back && d.kept_back.length ? `Freed ${d.freed_mb} MB — delete ${d.kept_back.join(', ')} in data by hand`
+      : `Freed ${d.freed_mb} MB — Waltz now uses ${d.data_mb} MB on the PC`);
+  } catch (e) { if (e.message !== 'login') toast("Can't reach your PC"); }
 }
 async function pcScreenOff() {
   if (!canStream()) return toast("Can't reach your PC");
