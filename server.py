@@ -516,12 +516,32 @@ def core(title):
     return simple(t)
 
 
-def search_videos(q, limit=20):
+def search_web(q, n=15):
+    """Regular YouTube's search (what the YouTube app shows), as YouTube Music results. YouTube Music
+    leaves age-restricted videos out of its search when not signed in, so for a song like Nirvana's
+    "Come As You Are" neither the official video nor any lyric video showed up. (Not signed in: a
+    search isn't a song lookup, so it doesn't count toward the account's limit.)"""
+    opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True, "socket_timeout": 8}
+    with yt_dlp.YoutubeDL(opts) as y:
+        info = y.extract_info(f"ytsearch{n}:{q}", download=False)
+    out = []
+    for e in (info or {}).get("entries") or []:
+        vid = (e or {}).get("id") or ""
+        if not ID_RE.match(vid) or e.get("live_status") in ("is_live", "is_upcoming") or "/shorts/" in (e.get("url") or ""):
+            continue
+        out.append({"videoId": vid, "title": e.get("title") or "", "videoType": None,
+                    "artists": [{"name": e.get("channel") or e.get("uploader") or ""}],
+                    "duration_seconds": int(e.get("duration") or 0), "views": str(e.get("view_count") or ""),
+                    "thumbnails": [{"url": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", "width": 480}]})
+    return out
+
+
+def search_videos(q, limit=20, web=False):
     """Music uploaded by YouTube channels: creators' own songs, plus other people's
     uploads like lyric videos, sped up / slowed versions, covers and remixes."""
     out = []
     # (20: YouTube sends 20 results at a time, so asking for more means a second, slower round trip)
-    for r in yt.search(q, filter="videos", limit=limit):
+    for r in (search_web(q) if web else yt.search(q, filter="videos", limit=limit)):
         if not r.get("videoId"):
             continue                       # (the plain audio "song" uploads stay: if the song search left
                                            # a song out, e.g. an age-restricted one, it still shows up here)
@@ -643,6 +663,7 @@ def search():
     # Songs from YouTube Music's catalog, plus uploads from YouTube channels, for music
     # that isn't in the catalog (fan albums, YouTubers' songs, covers, remixes...).
     vids = pool.submit(search_videos, q)
+    web = None if is_cl else pool.submit(search_videos, q, web=True)     # regular YouTube's results too
     # classical: videos with the sheet music moving along with the recording come first
     scored = pool.submit(search_videos, q + " score") if is_cl else None
     # ...and before those, the piece played by the well-known piano YouTubers (Rousseau and co.)
@@ -668,6 +689,7 @@ def search():
                 if fits_search(res2, better):
                     log(f"searched for {better!r} instead of {q!r}")
                     q, res, vids = better, res2, pool.submit(search_videos, better)
+                    web = pool.submit(search_videos, better, web=True)
             except Exception:
                 pass
     took = {"songs": time.time() - t_start}
@@ -682,6 +704,12 @@ def search():
         more = vids.result(timeout=12)
     except Exception:
         more = []
+    if web:
+        try:
+            seen = {t["id"] for t in more}
+            more += [t for t in web.result(timeout=max(1, 6 - (time.time() - t_start))) if t["id"] not in seen]
+        except Exception as e:
+            log(f"regular YouTube search didn't work this time: {str(e)[:150]}")
     took["videos"] = time.time() - t_start
     if res is None and not more:
         return jsonify(error=err), 502
