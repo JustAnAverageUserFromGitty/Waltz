@@ -1267,7 +1267,7 @@ _lookups = threading.Semaphore(3)
 def _new_ydl(fmt, fast):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0],
             "socket_timeout": 20}           # a stuck connection to YouTube gives an error, instead of waiting forever
-    if fast == "po":
+    if fast in ("po", "po_all"):
         opts.update(verbose=True, logger=_PotLog(), no_warnings=False)
     if fast is True:
         # The quick way: ask as YouTube's Apple Vision Pro app only. That app's links need no
@@ -1279,6 +1279,8 @@ def _new_ydl(fmt, fast):
                                               "player_skip": ["webpage", "js", "initial_data"],
                                               "skip": ["hls", "dash", "translated_subs"]}}
     elif fast == "po":
+        opts["extractor_args"] = {"youtube": {"player_client": PO_FIRST}}
+    elif fast == "po_all":
         opts["extractor_args"] = {"youtube": {"player_client": PO_CLIENTS}}
     return yt_dlp.YoutubeDL(opts)
 
@@ -1399,8 +1401,17 @@ def resolve(vid, fmt):
             try:
                 info = ydl_info(fmt, False, f"https://music.youtube.com/watch?v={vid}")
             except Exception as e:
-                log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e)[:300]}")
-                raise
+                if not POT_UP[0]:
+                    log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e)[:300]}")
+                    raise
+                # the mobile site alone didn't work: ask as all of yt-dlp's apps
+                log(f"{vid}: the mobile site way didn't work ({time.time() - t0:.1f}s): {str(e)[:150]}")
+                way = "full (all apps)"
+                try:
+                    info = ydl_info(fmt, "po_all", f"https://music.youtube.com/watch?v={vid}")
+                except Exception as e2:
+                    log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e2)[:300]}")
+                    raise
         proto = info.get("protocol") or ""
         log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'}, the {way} way)")
         if not info.get("url"):
@@ -1427,7 +1438,11 @@ def resolve(vid, fmt):
 POT_DIR = DATA / "pot"
 POT_PORT = 4416
 POT_UP = [False]
-PO_CLIENTS = ["default", "mweb"]          # yt-dlp's usual apps, plus the mobile site, which uses PO tokens
+# The full way asks as YouTube's mobile site only, with a PO token: its audio links carry that
+# token, so YouTube hands the file over (links from yt-dlp's other apps were refused, 403), and one
+# app is one request instead of several. If that fails, all of yt-dlp's usual apps are tried.
+PO_FIRST = ["mweb"]
+PO_CLIENTS = ["default", "mweb"]
 POT_ZIP = "https://codeload.github.com/Brainicism/bgutil-ytdlp-pot-provider/zip/refs/tags/{v}"
 
 
@@ -1649,10 +1664,17 @@ def _download_ytdlp(vid, fmt):
     fmt_str, ext, _ = FORMATS[fmt]
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": fmt_str,
             "outtmpl": str(CACHE / f"{vid}.dl.%(ext)s")}
-    if POT_UP[0]:
-        opts["extractor_args"] = {"youtube": {"player_client": PO_CLIENTS}}
-    with yt_dlp.YoutubeDL(opts) as y:
-        info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
+    info = None
+    for clients in ([PO_FIRST, PO_CLIENTS] if POT_UP[0] else [None]):
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+        try:
+            with yt_dlp.YoutubeDL(opts) as y:
+                info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
+            break
+        except Exception:
+            if clients is not PO_FIRST:
+                raise
     got = CACHE / f"{vid}.dl.{info.get('ext', ext)}"
     if got.exists():
         fix_m4a(got, CACHE / f"{vid}.{ext}")
