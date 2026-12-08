@@ -427,7 +427,7 @@ const artFetch = t => t.art ? '/api/art?u=' + encodeURIComponent(t.art) : null;
 let fmt = localStorage.getItem('fmt') || ($('#audio').canPlayType('audio/webm; codecs="opus"') ? 'opus' : 'aac');
 function setFmt(f) { fmt = f; localStorage.setItem('fmt', f); }
 function warmLinks(tracks) {   // have the PC find these songs' audio links now, so tapping one starts fast
-  const ids = tracks.filter(t => t && !saved.has(t.id)).map(t => t.id).slice(0, 12);
+  const ids = tracks.filter(t => t && !saved.has(t.id)).map(t => t.id).slice(0, 3);   // a few: the PC gets them one at a time
   if (ids.length && canStream()) fetch('/api/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, f: fmt, links: 1 }) }).catch(() => {});
 }
 function warm(tracks) {   // ask the PC to get songs ready, so playing them starts faster
@@ -1195,7 +1195,7 @@ async function prepareNext() {
     let rec = null;
     if (!saved.has(n.id) && !autoSaveOn()) {
       if (!canStream()) return;
-      const r = await api(`/api/audio/${n.id}?f=${fmt}`); if (!r.ok) return;
+      const r = await api(`/api/audio/${n.id}?f=${fmt}&next=1`); if (!r.ok) return;   // (next=1: the PC's slow lane)
       rec = { blob: await r.blob(), fmt };                 // held in memory only, never saved
       if (!wholeFile(r, rec.blob)) return;                  // arrived broken: play it from the PC instead
     } else {

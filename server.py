@@ -1660,7 +1660,7 @@ def download(vid, fmt):
 
 
 # ======================= get songs ready ahead of time =======================
-pf_queue: "queue.Queue[tuple[str, str]]" = queue.Queue()
+pf_queue: "queue.LifoQueue[tuple[str, str]]" = queue.LifoQueue()   # newest first: what you just looked at
 pf_waiting: set = set()
 pf_guard = threading.Lock()
 
@@ -1680,6 +1680,8 @@ def pf_worker():
     while True:
         vid, fmt = pf_queue.get()
         wait_for_foreground()
+        if not cached(vid, FORMATS[fmt][1]):
+            pace_background()
         try:
             download(vid, fmt)
         except Exception:
@@ -1700,6 +1702,31 @@ FG = [0.0]
 
 def foreground(secs=6):
     FG[0] = max(FG[0], time.time() + secs)
+    _bg_last[0] = max(_bg_last[0], time.time())      # background work waits BG_GAP after this too
+
+
+# Getting songs ready in the background goes one song at a time, at most one every 10 seconds
+# (counted from the last song you tapped, too). Nobody changes songs every second, and a burst
+# of lookups is what makes YouTube take the PC for a bot.
+BG_GAP = float(os.environ.get("WALTZ_BG_GAP", 10))
+_bg_lock = threading.Lock()
+_bg_last = [0.0]
+
+
+def needs_lookup(vid, fmt):
+    hit = RESOLVED.get((vid, fmt))
+    return not (hit and time.time() - hit[0] < RESOLVE_TTL)
+
+
+def pace_background():
+    with _bg_lock:
+        while True:
+            wait_for_foreground()
+            left = _bg_last[0] + BG_GAP - time.time()
+            if left <= 0:
+                break
+            time.sleep(min(left, 1))
+        _bg_last[0] = time.time()
 
 
 def wait_for_foreground():
@@ -1707,7 +1734,7 @@ def wait_for_foreground():
         time.sleep(0.25)
 
 
-rs_queue: "queue.Queue[tuple[str, str]]" = queue.Queue()
+rs_queue: "queue.LifoQueue[tuple[str, str]]" = queue.LifoQueue()
 rs_waiting: set = set()
 
 
@@ -1728,6 +1755,8 @@ def rs_worker():
     while True:
         vid, fmt = rs_queue.get()
         wait_for_foreground()
+        if needs_lookup(vid, fmt) and not cached(vid, FORMATS[fmt][1]):
+            pace_background()
         try:
             fetch_head(vid, fmt)
         except Exception:
@@ -1808,7 +1837,10 @@ def _audio(vid):
         abort(404)
     p = cached(vid, FORMATS[fmt][1])
     t0 = time.time()
-    if not p:
+    if not p and request.args.get("next"):
+        pace_background()            # the phone getting the next song ready: the slow lane
+        p = cached(vid, FORMATS[fmt][1])
+    elif not p:
         foreground()
     if not p and request.args.get("whole"):
         # streaming it broke off on the phone: get the whole file (yt-dlp if need be), then send it

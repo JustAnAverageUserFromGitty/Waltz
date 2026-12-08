@@ -1,2 +1,2 @@
-2.41
-Fewer lookups at once (less bot-checking), PO token messages in the log
+2.42
+Songs are got ready one at a time, every 10 seconds at most
