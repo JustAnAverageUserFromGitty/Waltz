@@ -1,2 +1,2 @@
-2.55
-The iPhone tests once whether it can play Opus; Opus songs start while the PC is still downloading them
+2.56
+More timing in the log for songs sent while they download

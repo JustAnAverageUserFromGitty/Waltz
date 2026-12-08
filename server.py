@@ -1709,6 +1709,16 @@ def _download_same_ydl(vid, fmt, url):
     _, ext, _ = FORMATS[fmt]
     out = CACHE / f"{vid}.dl.{info.get('ext') or ext}"
     t0 = time.time()
+    seen = []
+
+    def hook(d):          # when the first bytes arrive from YouTube (to see how soon a song can start)
+        if not seen and d.get("status") == "downloading" and (d.get("downloaded_bytes") or 0) > 0:
+            seen.append(1)
+            log(f"{vid}: yt-dlp's first bytes from YouTube after {time.time() - t0:.1f}s")
+    try:
+        y.add_progress_hook(hook)
+    except Exception:
+        pass
     try:
         y.dl(str(out), dict(info))
     except Exception as e:
@@ -2511,26 +2521,38 @@ def stream_growing(vid, fmt, url, m, start, want):
     log(f"{vid}: sending it to the phone while yt-dlp downloads it (bytes {start}-{end})")
 
     def body():
-        pos, last_growth = start, time.time()
-        while pos <= end:
-            got = b""
-            for p in places:
-                try:
-                    with open(p, "rb") as f:
-                        f.seek(pos)
-                        got = f.read(min(256 * 1024, end + 1 - pos))
-                    break
-                except OSError:
-                    continue
-            if got:
-                pos += len(got)
-                last_growth = time.time()
-                yield got
-            elif time.time() - last_growth > 30:
-                log(f"{vid}: the download stopped growing at byte {pos}; giving up on this stream")
-                return
-            else:
-                time.sleep(0.1)
+        pos, last_growth, t0, first, misses = start, time.time(), time.time(), True, set()
+        try:
+            while pos <= end:
+                got = b""
+                for p in places:
+                    try:
+                        with open(p, "rb") as f:
+                            f.seek(pos)
+                            got = f.read(min(256 * 1024, end + 1 - pos))
+                        break
+                    except OSError as e:
+                        if p.exists() and p.name not in misses:      # there, but Windows wouldn't let Waltz read it
+                            misses.add(p.name)
+                            log(f"{vid}: couldn't read {p.name} while it downloads: {e}")
+                        continue
+                if got:
+                    if first:
+                        first = False
+                        log(f"{vid}: first bytes of the growing file went to the phone after {time.time() - t0:.1f}s")
+                    pos += len(got)
+                    last_growth = time.time()
+                    yield got
+                elif time.time() - last_growth > 30:
+                    log(f"{vid}: the download stopped growing at byte {pos}; giving up on this stream")
+                    return
+                else:
+                    time.sleep(0.1)
+            if end - start > 1:
+                log(f"{vid}: sent bytes {start}-{end} while it downloaded, done after {time.time() - t0:.1f}s")
+        except GeneratorExit:
+            log(f"{vid}: the phone stopped this stream at byte {pos} after {time.time() - t0:.1f}s")
+            raise
     return Response(stream_with_context(body()), status=206 if m else 200, headers=hdr, mimetype=FORMATS[fmt][2])
 
 
