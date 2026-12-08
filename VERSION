@@ -1,2 +1,2 @@
-2.62
-Cleans up storage every 6 hours (old folders, old pictures, unused scores); quieter log; small fixes
+2.63
+Signed in, Waltz skips the quick way (YouTube always bot-checks it)

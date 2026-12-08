@@ -1596,7 +1596,7 @@ def resolve(vid, fmt):
         t0 = time.time()
         way = "quick"
         try:
-            if time.time() < QUICK_OFF[0]:
+            if time.time() < QUICK_OFF[0] or has_cookies():    # (the quick way can't sign in: YouTube bot-checks it)
                 raise RuntimeError("skipped")
             info = ydl_info(fmt, True, f"https://music.youtube.com/watch?v={vid}")
             if info.get("protocol") != "https" or not info.get("url"):
