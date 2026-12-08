@@ -1202,10 +1202,11 @@ async function load(retried, resume) {
     // (auto-save on, or you already tapped Download), that happens in the background meanwhile.
     if (autoSaveOn() || downloading.has(t.id)) download(t);
     if (curURL) { URL.revokeObjectURL(curURL); curURL = null; }
+    holdOn();
     audio.dataset.fmt = fmt; audio.dataset.retried = retried ? '1' : ''; audio.dataset.stream = '1';
     audio.src = `/api/audio/${t.id}?f=${fmt}${wholeIds.has(t.id) ? '&whole=1' : ''}`;
     if (resumeAt) { const at = resumeAt; resumeAt = 0; audio.addEventListener('loadedmetadata', () => { audio.currentTime = at; }, { once: true }); }
-    audio.play().catch(() => { if (token === loadToken) { loading = false; updateNow(); } });
+    audio.play().catch(() => { if (token === loadToken) { loading = false; holdOff(); updateNow(); } });
     saveState(true); prepareNext(); warm(queue.slice(qi + 2, qi + 5));
     return;
   }
@@ -1329,7 +1330,21 @@ function unlockAudio() {
   unlocked = true;
   try { audio.src = SILENCE; audio.play().catch(() => {}); } catch {}
 }
-audio.addEventListener('playing', () => { unlocked = true; });
+audio.addEventListener('playing', () => { unlocked = true; holdOff(); });
+/* While a song loads from the PC (YouTube holds it back ~5 s), nothing plays yet, and iOS freezes a
+   web app that isn't playing as soon as you switch to another app: the song only went on loading
+   once you came back. So a second, silent player keeps playing meanwhile (started right in the tap,
+   or straight after the last song while the sound is still on), which keeps Waltz awake until the
+   song itself starts. (At most 40 seconds, and it stops if the song can't load.) */
+let hold = null, holdTimer = 0;
+function holdOn() {
+  try {
+    if (!hold) { hold = new Audio(SILENCE); hold.loop = true; hold.playsInline = true; }
+    clearTimeout(holdTimer); holdTimer = setTimeout(holdOff, 40000);
+    if (hold.paused) hold.play().catch(() => {});
+  } catch {}
+}
+function holdOff() { clearTimeout(holdTimer); try { if (hold && !hold.paused) hold.pause(); } catch {} }
 function resume() {
   if (qi < 0) return;
   if (pendingResume) { pendingResume = false; unlockAudio(); return load(false, true); }
@@ -1349,7 +1364,7 @@ function resume() {
 }
 const togglePlay = () => {
   if (qi < 0) return;
-  audio.paused ? resume() : audio.pause();
+  audio.paused ? resume() : (holdOff(), audio.pause());
 };
 /* ---------- lyrics ---------- */
 let lyr = null, lyrFor = '', lyrLine = -1;
@@ -1406,7 +1421,7 @@ function setSleep(min) {
   showSleep();
 }
 function checkSleep() {
-  if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; audio.pause(); toast('Sleep timer: paused'); }
+  if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; holdOff(); audio.pause(); toast('Sleep timer: paused'); }
   showSleep();
 }
 async function pcTidy() {
@@ -1462,7 +1477,7 @@ $('#queuePane').onclick = e => { const r = e.target.closest('[data-q]'); if (!r)
 
 audio.addEventListener('playing', () => { loading = false; updateNow(); });
 audio.addEventListener('waiting', () => { loading = true; updateNow(); });
-audio.addEventListener('pause', () => { pausedAt = Date.now(); updateNow(); });
+audio.addEventListener('pause', () => { pausedAt = Date.now(); if (!loading) holdOff(); updateNow(); });
 audio.addEventListener('play', () => { pausedAt = 0; });
 /* ---- volume ----
    Computers: the slider sets the audio element's own volume. iPhones and iPads don't let web apps
@@ -1722,7 +1737,7 @@ $('#seek').addEventListener('input', () => { dragging = true; $('#tCur').textCon
 $('#seek').addEventListener('change', () => { const d = audio.duration || 0; if (d) audio.currentTime = $('#seek').value / 1000 * d; dragging = false; });
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession;
-  ms.setActionHandler('play', () => audio.paused ? resume() : 0); ms.setActionHandler('pause', () => audio.pause());
+  ms.setActionHandler('play', () => audio.paused ? resume() : 0); ms.setActionHandler('pause', () => { holdOff(); audio.pause(); });
   ms.setActionHandler('previoustrack', prev); ms.setActionHandler('nexttrack', () => next(false));
   try { ms.setActionHandler('seekto', d => { audio.currentTime = d.seekTime; }); } catch {}
 }
