@@ -113,7 +113,8 @@ picture (720p) once.
 
 If streaming a song breaks off partway (it happens most with long pieces), the phone has the PC
 download the whole file and carries on from the same spot, instead of skipping the song. Why it
-broke is written in `data\tunes.log`.
+broke is written in `data\tunes.log`, and the latest lines can be read on the phone in
+**Settings › PC log** (with a Copy button). When the PC can't get a song at all, the phone shows why.
 
 Other search results put the official versions first: songs from YouTube Music's catalogue, then
 the artists' own uploads (their channel, VEVO, official videos), then everyone else's.

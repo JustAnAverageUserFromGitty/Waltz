@@ -800,6 +800,7 @@ function render() {
         <div class="item" style="display:block"><b>Headings</b>
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Your PC</h2>
+      <div class="set"><button class="item" data-pclog><span>PC log<br><span class="muted" style="font-size:12px">What your PC has been doing, like why a song didn't play. Copy it to send to whoever helps you</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-backups><span>Library backups<br><span class="muted" style="font-size:12px">Your PC saves your liked songs and playlists every day they change. Bring back a playlist, or everything, from any of the last 30 days</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-screenoff><span>Turn off the PC screen<br><span class="muted" style="font-size:12px">For bedtime: the monitors go dark and Waltz keeps running. Move the mouse to turn them back on.</span></span><span class="muted">☾</span></button></div>
       <div class="set"><div class="item"><span>Audio quality</span><span class="muted">High · ${fmt === 'opus' ? 'Opus' : 'AAC'}</span></div>
@@ -962,6 +963,7 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-reorder]')) { view.edit = !view.edit; view.f = ''; return render(); }
   if (view.edit && t.closest('#plrows')) return;
   if (t.closest('[data-backups]')) return showBackups();
+  if (t.closest('[data-pclog]')) return showPcLog();
   if (t.closest('[data-beats]')) { localStorage.setItem('beats', beatsOn() ? '0' : '1'); pulseWake(); return render(); }
   if (t.closest('[data-mix]')) { localStorage.setItem('mix', localStorage.getItem('mix') === '1' ? '0' : '1'); applyMix(); toast(localStorage.getItem('mix') === '1' ? 'Waltz will play alongside other apps' : 'Other apps will pause Waltz, as before'); return render(); }
   if (t.closest('[data-autoplay]')) { localStorage.setItem('autoplay', localStorage.getItem('autoplay') === '0' ? '1' : '0'); autoFor = ''; return render(); }
@@ -1046,6 +1048,16 @@ function backupName(n) {
   const ago = Math.round((today - d) / 86400e3);
   const name = ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
   return hm ? `${name}, before restoring at ${hm.slice(0, 2)}:${hm.slice(2)}` : `${name}, start of the day`;
+}
+async function showPcLog() {
+  if (!canStream()) return toast('Needs your PC');
+  let d;
+  try { d = await (await api('/api/log')).json(); } catch (e) { if (e.message !== 'login') toast("Couldn't reach your PC"); return; }
+  const text = `Waltz ${d.version}\n` + (d.lines.slice(-120).join('\n') || '(nothing yet)');
+  sheetOpts(`<div class="hdr" style="display:block"><b>PC log</b><pre style="margin:10px 0 0;max-height:58vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.4;user-select:text;-webkit-user-select:text">${esc(text)}</pre></div>`, [
+    ['⧉', 'Copy', () => navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast("Couldn't copy: press and hold the text instead"))],
+  ]);
+  setTimeout(() => { const pre = document.querySelector('#sheet pre'); if (pre) pre.scrollTop = pre.scrollHeight; }, 50);
 }
 async function showBackups() {
   if (!canStream()) return toast('Needs your PC');
@@ -1569,8 +1581,14 @@ audio.addEventListener('error', async () => {
   if (audio.paused && !loading && audio.error && audio.error.code === 2) return updateNow();
   const t = queue[qi];
   if (audio.dataset.stream) {   // streaming: was it the PC, or the format?
-    const ok = await fetch(audio.src, { headers: { Range: 'bytes=0-1' } }).then(r => r.ok).catch(() => false);
-    if (!ok) { loading = false; updateNow(); if (!(await checkPC())) { toast(navigator.onLine ? 'Your PC is off — playing your downloads' : "You're offline — playing your downloads"); return skipToSaved(); } toast("Couldn't get that song"); return setTimeout(() => next(true), 1200); }
+    const r = await fetch(audio.src, { headers: { Range: 'bytes=0-1' } }).catch(() => null), ok = r && r.ok;
+    if (!ok) {
+      loading = false; updateNow();
+      if (!(await checkPC())) { toast(navigator.onLine ? 'Your PC is off — playing your downloads' : "You're offline — playing your downloads"); return skipToSaved(); }
+      const why = r ? await r.json().then(j => j.error || '').catch(() => '') : '';   // what went wrong on the PC (also in Settings › PC log)
+      toast("Couldn't get that song" + (why ? ': ' + why.replace(/^ERROR:\s*/, '').slice(0, 140) : ''));
+      return setTimeout(() => next(true), why ? 4000 : 1200);
+    }
   }
   // This iPhone can't play Opus -> switch to AAC. (Only when it fails right at the start with a
   // format error: a stream that breaks off partway is the connection, not the format.)

@@ -12,6 +12,7 @@ import getpass
 import hashlib
 import hmac
 import io
+import collections
 import json
 import math
 import re
@@ -1066,15 +1067,26 @@ def _ydl(fmt, fast):
     cache = _tl.__dict__.setdefault("ydl", {})
     key = (fmt, fast)
     if key not in cache:
-        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0]}
+        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0],
+                "socket_timeout": 20}           # a stuck connection to YouTube gives an error, instead of waiting forever
         if fast:
             opts["extractor_args"] = {"youtube": {"skip": ["hls", "dash", "translated_subs"]}}
         cache[key] = yt_dlp.YoutubeDL(opts)
     return cache[key]
 
 
+LOG_TAIL = collections.deque(maxlen=300)   # the latest lines, for the PC log screen in the app's Settings
+
+
 def log(msg):
-    print(time.strftime("[%Y-%m-%d %H:%M:%S] ") + msg, flush=True)
+    line = time.strftime("[%Y-%m-%d %H:%M:%S] ") + msg
+    LOG_TAIL.append(line)
+    print(line, flush=True)
+
+
+@app.get("/api/log")
+def pc_log():
+    return jsonify(lines=list(LOG_TAIL), version=version_info()[0])
 
 
 HEADS: dict = {}               # (vid, fmt) -> (first bytes, total size, time)
@@ -1111,8 +1123,13 @@ def resolve(vid, fmt):
         t0 = time.time()
         try:
             info = _ydl(fmt, True).extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
-        except Exception:
-            info = _ydl(fmt, False).extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
+        except Exception as e:
+            log(f"{vid}: yt-dlp couldn't find it the quick way ({time.time() - t0:.1f}s): {str(e)[:300]}")
+            try:
+                info = _ydl(fmt, False).extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
+            except Exception as e:
+                log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e)[:300]}")
+                raise
         log(f"found {vid} on YouTube in {time.time() - t0:.1f}s")
         if not info.get("url"):
             raise RuntimeError("no audio link")
@@ -1306,8 +1323,10 @@ def audio(vid):
         try:
             p = download(vid, fmt)
         except Exception as e:
+            log(f"{vid}: couldn't get it at all: {str(e)[:300]}")
             return jsonify(error=str(e)[:300]), 502
     if not p:
+        log(f"{vid}: couldn't get it at all (no file)")
         abort(502)
     os.utime(p)
     return send_file(p, mimetype=FORMATS[fmt][2], conditional=True)
