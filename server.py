@@ -1383,7 +1383,10 @@ def pc_log():
     if request.method == "DELETE":      # clears what the app shows (the log file on the PC stays)
         LOG_TAIL.clear()
         return jsonify(ok=True)
-    return jsonify(lines=list(LOG_TAIL), version=version_info()[0])
+    on_disk = version_info()[0]
+    shown = RUNNING_VERSION if on_disk == RUNNING_VERSION else \
+        f"{RUNNING_VERSION} running ({on_disk} downloaded: starts after 3 minutes without music, or U in Waltz Control)"
+    return jsonify(lines=list(LOG_TAIL), version=shown)
 
 
 HEADS: dict = {}               # (vid, fmt) -> (first bytes, total size, time)
@@ -2634,6 +2637,9 @@ def version_info():
     return (lines[0].strip() if lines else "?"), (lines[1].strip() if len(lines) > 1 else "")
 
 
+RUNNING_VERSION = version_info()[0]     # the version this running Waltz started as (the file can be newer)
+
+
 @app.get("/api/version")
 def version():
     name, notes = version_info()
@@ -2768,6 +2774,11 @@ def control_update():
     except Exception as e:
         return Response(f"  Couldn't reach GitHub: {e}\n  Waltz keeps running as it is. Try again in a minute.\n", mimetype="text/plain")
     name, notes = version_info()
+    if not last_changed and name != RUNNING_VERSION:
+        # already downloaded by the automatic check, still waiting for a quiet moment to restart
+        threading.Timer(1, lambda: os._exit(0)).start()
+        return Response(f"  Waltz {name} was already downloaded (running: {RUNNING_VERSION}).\n"
+                        f"  Restarting Waltz to finish, about 20 seconds...\n", mimetype="text/plain")
     if not last_changed:
         return Response(f"  You already have the newest version: Waltz {name}.\n", mimetype="text/plain")
     msg = f"  Installed Waltz {name}" + (f" (was {before})" if before != name else "") + ".\n"
