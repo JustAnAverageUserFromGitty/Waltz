@@ -1306,8 +1306,8 @@ $('#vol').addEventListener('input', () => { localStorage.setItem('vol', $('#vol'
 if (+$('#vol').value < 100) { if (volNative) setVol(+$('#vol').value); else addEventListener('touchend', () => { volSetup(); setVol(+$('#vol').value); }, { once: true }); }   // iPhone needs a tap first
 /* ---- beat effects ----
    The PC works out each song's loudness and bass hits (kick drums, bass drops) once; here the artwork
-   follows them: it swells with the loudness, and every bass hit gives the same small punch,
-   shake and flash; aggressive notes (forceful chords, slammed notes, in any
+   follows them: it swells with the loudness, and each bass hit punches as hard as it hits (a soft
+   bass note is a small nudge; only the biggest hits shake and flash); aggressive notes (forceful chords, slammed notes, in any
    instrument) give an impact frame; hi-hats give a lighter shimmer. Nothing here touches the sound itself. */
 const beatsOn = () => (localStorage.getItem('beats') ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1')) === '1';
 const pulses = new Map();   // song id -> data, or 'wait'
@@ -1349,15 +1349,16 @@ function pulseTick(now) {
     while (hp < d.h.length && d.h[hp][0] <= idx) {
       const [at, st] = d.h[hp++], s = st / 99;
       if (idx - at > 2 || scored) continue;          // too late to show
-      if (s < 0.45 || now - lastImpact < 180) continue;   // (a much weaker bass note than usual: no impact)
-      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, s); flash = Math.max(flash, 0.07 * s);   // every bass hit: same punch, shake and flash
+      if (s < 0.1 || now - lastImpact < 180) continue;    // (barely there: nothing)
+      // as big as the hit: a soft bass note is a small nudge, only the biggest hits shake and flash
+      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, s * s * s); flash = Math.max(flash, 0.08 * s * s * s);
     }
     const acc = d.a || [];      // aggressive notes (forceful chords, slammed notes): an impact frame
     while (ap < acc.length && acc[ap][0] <= idx) {
-      const [at, st] = acc[ap++], s = 0.6 + 0.4 * st / 99;
+      const [at, st] = acc[ap++], s = st / 99;
       if (idx - at > 2) continue;
-      if (now - lastImpact < 180) { flash = Math.max(flash, 0.22 * s); continue; }   // (together with a bass hit: one impact)
-      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, 1.2 * s); flash = Math.max(flash, 0.22 * s);
+      if (now - lastImpact < 180) { flash = Math.max(flash, 0.22 * s * s); continue; }   // (together with a bass hit: one impact)
+      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, 1.2 * s * s); flash = Math.max(flash, 0.22 * s * s);
     }
     const ticks = d.t || [];   // hi-hats: a light shimmer, no shake
     while (tp < ticks.length && ticks[tp][0] <= idx) {

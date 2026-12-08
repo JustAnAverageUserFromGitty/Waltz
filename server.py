@@ -1216,8 +1216,8 @@ def keep_copy(vid, fmt):
 # ======================= beat pulses =======================
 # The phone makes the artwork pulse and hit with the music. Working that out takes a few seconds
 # per song, so the PC does it once (from its copy of the song) and keeps the result.
-PULSE = DATA / "pulse4"   # (4: + aggressive notes; older versions' folders are removed)
-for _old in ("pulse", "pulse2", "pulse3"):
+PULSE = DATA / "pulse5"   # (5: hit strengths follow how loud each hit is; older versions' folders are removed)
+for _old in ("pulse", "pulse2", "pulse3", "pulse4"):
     if (DATA / _old).exists():
         import shutil
         shutil.rmtree(DATA / _old, ignore_errors=True)
@@ -1256,8 +1256,10 @@ def pick_hits(onset, share, energy, min_share, min_gap):
             found.append((i, v)); last = i
     if not found:
         return []
-    usual = float(np.median([v for _, v in found])) or 1
-    return [[i, int(min(1.0, v / usual / 1.25) * 99)] for i, v in found]
+    # how hard each hit is: its loudness next to the song's biggest hits (half as loud: half as strong)
+    amp = np.sqrt(np.array([energy[min(i + 1, len(energy) - 1)] for i, _ in found]))
+    top = float(np.percentile(amp, 95)) or 1
+    return [[i, max(1, int(min(1.0, a / top) * 99))] for (i, _), a in zip(found, amp)]
 
 
 def pick_accents(flux, db, loud):
@@ -1276,8 +1278,11 @@ def pick_accents(flux, db, loud):
     for i in peaks:
         jump = db[i + 1:i + 4].max() - db[i - 6:i].min()          # ...that make it suddenly louder...
         if onset[i] >= bar and jump >= 4 and loud[i + 1] >= 0.5 and i - last >= 6:   # ...and are loud
-            out.append([i, int(min(1.0, onset[i] / (bar * 1.6)) * 99)]); last = i
-    return out
+            out.append([i, 10 ** (db[i + 1:i + 4].max() / 20)]); last = i
+    if not out:
+        return []
+    top = float(np.percentile([a for _, a in out], 95)) or 1     # strength: how loud, next to the loudest ones
+    return [[i, max(1, int(min(1.0, a / top) * 99))] for i, a in out]
 
 
 def pulse_data(path):
