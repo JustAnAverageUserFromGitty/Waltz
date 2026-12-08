@@ -1416,7 +1416,7 @@ def resolve(vid, fmt):
             try:
                 info = ydl_info(fmt, False, f"https://music.youtube.com/watch?v={vid}")
             except Exception as e:
-                if not POT_UP[0]:
+                if not POT_UP[0] or PO_FIRST == PO_CLIENTS:
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s, no PO token helper yet): {str(e)[:300]}")
                     raise
                 # the mobile site alone didn't work: ask as all of yt-dlp's apps
@@ -1454,11 +1454,10 @@ def resolve(vid, fmt):
 POT_DIR = DATA / "pot"
 POT_PORT = 4416
 POT_UP = [False]
-# The full way asks as YouTube's mobile site only, with a PO token: its audio links carry that
-# token, so YouTube hands the file over (links from yt-dlp's other apps were refused, 403), and one
-# app is one request instead of several. If that fails, all of yt-dlp's usual apps are tried.
-PO_FIRST = ["mweb"]
+# The full way asks as yt-dlp's usual apps plus YouTube's mobile site (with a PO token). (Asking as
+# the mobile site alone was tried in 2.46: YouTube gave it no plain audio file for any song.)
 PO_CLIENTS = ["default", "mweb"]
+PO_FIRST = PO_CLIENTS
 POT_ZIP = "https://codeload.github.com/Brainicism/bgutil-ytdlp-pot-provider/zip/refs/tags/{v}"
 
 
@@ -1681,7 +1680,7 @@ def _download_ytdlp(vid, fmt):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": fmt_str,
             "outtmpl": str(CACHE / f"{vid}.dl.%(ext)s")}
     info = None
-    for clients in ([PO_FIRST, PO_CLIENTS] if POT_UP[0] else [None]):
+    for clients in (([PO_FIRST] if PO_FIRST == PO_CLIENTS else [PO_FIRST, PO_CLIENTS]) if POT_UP[0] else [None]):
         if clients:
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
         try:
@@ -1689,7 +1688,7 @@ def _download_ytdlp(vid, fmt):
                 info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
             break
         except Exception:
-            if clients is not PO_FIRST:
+            if clients is PO_CLIENTS:
                 raise
     got = CACHE / f"{vid}.dl.{info.get('ext', ext)}"
     if got.exists():
