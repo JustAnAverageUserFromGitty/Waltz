@@ -2834,7 +2834,7 @@ def version():
     name, notes = version_info()
     sha = UPDATE_SHA.read_text("utf-8").strip()[:7] if UPDATE_SHA.exists() else ""
     when = time.strftime("%b %d, %I:%M %p", time.localtime(UPDATE_SHA.stat().st_mtime)) if UPDATE_SHA.exists() else ""
-    return jsonify(v=app_version()["v"], name=name, notes=notes, build=sha, updated=when)
+    return jsonify(v=app_version()["v"], name=name, notes=notes, build=sha, updated=when, running=RUNNING_VERSION)
 
 
 @app.get("/<path:name>")

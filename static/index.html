@@ -838,8 +838,12 @@ function render() {
         <div class="item"><span>Version<br><span class="muted" style="font-size:12px" id="vernotes"></span></span><span class="muted" id="vername" style="white-space:nowrap;margin-left:12px">…</span></div></div>`;
     fetch('/api/version', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
       if (!v || !$('#vername')) return;
-      $('#vername').textContent = 'Waltz ' + v.name;
-      $('#vernotes').textContent = [v.notes, v.updated && 'Updated ' + v.updated].filter(Boolean).join(' · ');
+      // (the PC can have a newer version downloaded that it hasn't restarted into yet)
+      const waiting = v.running && v.running !== v.name;
+      $('#vername').textContent = 'Waltz ' + (waiting ? v.running : v.name);
+      $('#vernotes').textContent = waiting
+        ? `Waltz ${v.name} is downloaded and starts after 3 minutes without music (or 1 in Waltz Control)`
+        : [v.notes, v.updated && 'Updated ' + v.updated].filter(Boolean).join(' · ');
     }).catch(() => { $('#vername') && ($('#vername').textContent = 'PC not reachable'); });
     navigator.storage?.estimate?.().then(e => { if (e.quota) { $('#sbar') && ($('#sbar').style.width = Math.min(100, e.usage / e.quota * 100) + '%'); $('#squota') && ($('#squota').textContent = `· ${mb(e.quota - e.usage)} free for Waltz`); } });
   }
