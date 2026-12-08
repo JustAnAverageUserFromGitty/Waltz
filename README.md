@@ -54,6 +54,9 @@ Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and
   to tap (search results, Home, recently played, the playlist you opened), so those start instantly.
 - **With a YouTube account signed in** (see "YouTube's bot checks"), the top 3 results of each search are got
   ready right away, so tapping one a few seconds later starts it in about a second.
+  YouTube rate-limits an account that looks up too many songs, so songs got ready ahead of time stop at 120 an
+  hour (`set WALTZ_BG_PER_HOUR=…` in `service\env.bat`); songs you tap always play. If YouTube limits the
+  account anyway, Waltz goes on signed out for an hour and says so in the log.
 - **Still slow?** `data\tunes.log` (Waltz Control → 3) shows how long each song took to find and start.
 - Audio is **Opus High** (~3 MB per song). If your iPhone can't play Opus, Waltz switches to AAC by itself.
 

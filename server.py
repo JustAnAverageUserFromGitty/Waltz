@@ -756,7 +756,7 @@ def search():
         # once. YouTube holds each song back for an ad's length (~5 s) from its lookup, so that time
         # runs out while you're still reading the results, and tapping one starts it in a second.
         for vid in [t["id"] for t in out[:3]]:
-            if ID_RE.match(vid) and not cached(vid, FORMATS[f][1]) and (vid, f) not in search_ready:
+            if ID_RE.match(vid) and not cached(vid, FORMATS[f][1]) and (vid, f) not in search_ready and bg_budget():
                 search_ready.add((vid, f))
                 search_pool.submit(_ready_now, vid, f)
     else:
@@ -1470,7 +1470,25 @@ _cookie_note = [None]
 
 
 def has_cookies():
-    return COOKIES.is_file() and COOKIES.stat().st_size > 100
+    """Signed in to YouTube (and the account isn't resting after YouTube rate-limited it)."""
+    return time.time() >= RATE_UNTIL[0] and COOKIES.is_file() and COOKIES.stat().st_size > 100
+
+
+# YouTube limits how many songs one account looks up ("The current session has been rate-limited by
+# YouTube for up to an hour"). Asking again while limited only keeps it limited, so then Waltz goes on
+# signed out (the way it worked before the account) until the hour is up.
+RATE_UNTIL = [0.0]
+LIMIT_RE = re.compile(r"rate-limited|not a bot", re.I)
+
+
+def note_limit(e):
+    """True when this error is YouTube rate-limiting the account: the account then rests."""
+    if not LIMIT_RE.search(str(e)) or not has_cookies():
+        return False
+    RATE_UNTIL[0] = time.time() + 3600
+    log("YouTube rate-limited the account (too many songs looked up): Waltz goes on signed out for an "
+        "hour, so the limit can wear off. Songs take a few seconds longer meanwhile")
+    return True
 
 
 def first_clients():
@@ -1687,7 +1705,28 @@ def stand_in(vid):
     return alt
 
 
+FAILED: dict = {}         # vid -> (when, error): a song YouTube just refused, not asked about again for a minute
+
+
 def resolve(vid, fmt):
+    f = FAILED.get(vid)
+    if f and time.time() - f[0] < 60:
+        raise RuntimeError(f[1])
+    try:
+        return _resolve_or_stand_in(vid, fmt)
+    except Exception as e:
+        if note_limit(e):                   # the account is resting now: once more, signed out
+            try:
+                return _resolve_or_stand_in(vid, fmt)
+            except Exception as e2:
+                e = e2
+        if len(FAILED) > 400:
+            FAILED.clear()
+        FAILED[vid] = (time.time(), str(e)[:300])
+        raise e
+
+
+def _resolve_or_stand_in(vid, fmt):
     try:
         return _resolve(STAND_IN.get(vid) or vid, fmt)
     except Exception as e:
@@ -2082,10 +2121,15 @@ def download(vid, fmt):
             tmp.unlink(missing_ok=True)
             RESOLVED.pop((vid, fmt), None)
             t0 = time.time()
+            f = FAILED.get(vid)
+            if f and time.time() - f[0] < 60 and f[2:] == ("all",):
+                raise RuntimeError(f[1])            # both ways failed just now: don't ask YouTube again yet
             try:
                 _download_ytdlp(vid, fmt)
             except Exception as e2:
                 log(f"{vid}: yt-dlp's own download failed too ({time.time() - t0:.1f}s): {str(e2)[:300]}")
+                note_limit(e2)
+                FAILED[vid] = (time.time(), str(e2)[:300], "all")
                 raise
             log(f"{vid}: yt-dlp downloaded it in {time.time() - t0:.1f}s")
         prune_cache()
@@ -2113,8 +2157,10 @@ def pf_worker():
     while True:
         vid, fmt = pf_queue.get()
         wait_for_foreground()
-        if not cached(vid, FORMATS[fmt][1]):
-            pace_background()
+        if not cached(vid, FORMATS[fmt][1]) and not pace_background():
+            with pf_guard:
+                pf_waiting.discard((vid, fmt))
+            continue
         try:
             download(vid, fmt)
         except Exception:
@@ -2151,7 +2197,35 @@ def needs_lookup(vid, fmt):
     return not (hit and time.time() - hit[0] < RESOLVE_TTL)
 
 
-def pace_background():
+BG_PER_HOUR = int(os.environ.get("WALTZ_BG_PER_HOUR", "120"))
+_bg_times: list = []
+
+
+def bg_budget():
+    """Songs looked up ahead of time (not the ones you tap) stay under BG_PER_HOUR an hour, well
+    below where YouTube rate-limits an account. True: one more is fine (and it's counted)."""
+    now = time.time()
+    with _bg_count_lock:
+        _bg_times[:] = [t for t in _bg_times if now - t < 3600]
+        if len(_bg_times) >= BG_PER_HOUR:
+            if not _bg_full[0]:
+                _bg_full[0] = True
+                log(f"{BG_PER_HOUR} songs got ready ahead of time in the last hour: no more for now "
+                    "(so YouTube doesn't limit the account). Songs you tap still play")
+            return False
+        _bg_full[0] = False
+        _bg_times.append(now)
+        return True
+
+
+_bg_count_lock = threading.Lock()
+_bg_full = [False]
+
+
+def pace_background(budget=True):
+    """Waits for this background lookup's turn. False: skip it, too many this hour."""
+    if budget and not bg_budget():
+        return False
     with _bg_lock:
         while True:
             wait_for_foreground()
@@ -2161,6 +2235,7 @@ def pace_background():
                 break
             time.sleep(min(left, 1))
         _bg_last[0] = time.time()
+    return True
 
 
 def wait_for_foreground():
@@ -2188,8 +2263,10 @@ def rs_worker():
     while True:
         vid, fmt = rs_queue.get()
         wait_for_foreground()
-        if needs_lookup(vid, fmt) and not cached(vid, FORMATS[fmt][1]):
-            pace_background()
+        if needs_lookup(vid, fmt) and not cached(vid, FORMATS[fmt][1]) and not pace_background():
+            with pf_guard:
+                rs_waiting.discard((vid, fmt))
+            continue
         try:
             if fmt == "aac":
                 resolve(vid, fmt)      # an iPhone gets AAC songs whole, never from a saved start
@@ -2279,7 +2356,7 @@ def _audio(vid):
         abort(404)
     p = cached(vid, FORMATS[fmt][1])
     if not p and request.args.get("next"):
-        pace_background()            # the phone getting the next song ready: the slow lane
+        pace_background(budget=False)    # the phone getting the next song ready: the slow lane
         p = cached(vid, FORMATS[fmt][1])
     elif not p:
         foreground()
