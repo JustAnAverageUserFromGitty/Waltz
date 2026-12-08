@@ -1697,13 +1697,14 @@ AGE_RE = re.compile(r"confirm your age|confirmed as adults|age[- ]restricted|ina
 STAND_IN: dict = {}       # age-restricted video -> another upload of the same song (or None: none found)
 
 
-def stand_in(vid):
-    """An age-restricted video (YouTube plays those only to accounts confirmed as adults): the
-    same song as another upload, usually the plain audio from the artist's "- Topic" channel,
-    which YouTube doesn't age-restrict. (Found nothing: asked again after 10 minutes.)"""
-    if vid in STAND_IN and (STAND_IN[vid] or time.time() - NO_STAND.get(vid, 0) < 600):
-        return STAND_IN[vid]
-    alt, names = None, []
+def stand_ins(vid):
+    """An age-restricted video (YouTube plays those only to accounts confirmed as adults): other
+    uploads of the same song, best first: the plain audio from the artist's "- Topic" channel, then
+    other videos of it (lyric videos and the like), which YouTube rarely age-restricts.
+    (Found nothing: looked for again after 10 minutes.)"""
+    if vid in ALTS and (ALTS[vid] or time.time() - NO_STAND.get(vid, 0) < 600):
+        return ALTS[vid]
+    alts, names = [], []
     if vid in META:                                   # the name it had in the search results
         names.append(META[vid])
     try:
@@ -1716,29 +1717,34 @@ def stand_in(vid):
         want, who = core(title), simple(f"{title} {artist}")
         if not want:
             continue
-        try:
-            results = yt.search(f"{JUNK.sub('', title)} {artist}".strip(), filter="songs", limit=10)
-        except Exception as e:
-            log(f"{vid}: couldn't look for another upload of it: {str(e)[:150]}")
-            continue
-        for r in results:
-            got = core(r.get("title"))
-            names_r = [simple(x.get("name")) for x in r.get("artists") or [] if x.get("name")]
-            if r.get("videoId") and r["videoId"] != vid and got and (got in want or want in got) \
-                    and (not names_r or any(n and n in who for n in names_r)):
-                alt = r["videoId"]
-                break
-        if alt:
+        q = f"{JUNK.sub('', title)} {artist}".strip()
+        for kind in ("songs", "videos"):
+            try:
+                results = yt.search(q, filter=kind, limit=10)
+            except Exception as e:
+                log(f"{vid}: couldn't look for another upload of it: {str(e)[:150]}")
+                continue
+            for r in results:
+                got = core(r.get("title"))
+                names_r = [simple(x.get("name")) for x in r.get("artists") or [] if x.get("name")]
+                same_artist = not names_r or any(n and (n in who or simple(artist) in n) for n in names_r) \
+                    or (simple(artist) and simple(artist) in simple(r.get("title")))
+                if r.get("videoId") and r["videoId"] != vid and r["videoId"] not in alts and got \
+                        and (got in want or want in got) and same_artist:
+                    alts.append(r["videoId"])
+        if alts:
             break
-    STAND_IN[vid] = alt
-    if not alt:
+    alts = alts[:4]
+    ALTS[vid] = alts
+    if not alts:
         NO_STAND[vid] = time.time()
     log(f"{vid}: YouTube only plays it to accounts confirmed as adults; "
-        + (f"playing the same song from another upload ({alt}) instead" if alt else
+        + (f"trying other uploads of the same song ({', '.join(alts)})" if alts else
            f"no other upload of it found (looked for: {'; '.join(f'{t} by {a}' for t, a in names) or 'no name'})"))
-    return alt
+    return alts
 
 
+ALTS: dict = {}           # age-restricted video -> other uploads of the same song to try
 NO_STAND: dict = {}
 META: dict = {}           # vid -> (title, artist) as YouTube Music listed it (for stand_in)
 
@@ -1770,13 +1776,19 @@ def _resolve_or_stand_in(vid, fmt):
     except Exception as e:
         if not AGE_RE.search(str(e)) or STAND_IN.get(vid):
             raise
-        alt = stand_in(vid)
-        if not alt:
-            raise RuntimeError("YouTube only plays this one to accounts confirmed as adults, "
-                               "and there's no other upload of it") from e
-        hit = _resolve(alt, fmt)
-        RESOLVED[(vid, fmt)] = hit
-        return hit
+        for alt in stand_ins(vid):
+            try:
+                hit = _resolve(alt, fmt)
+            except Exception as e2:
+                if AGE_RE.search(str(e2)):
+                    continue                         # age-restricted too: the next one
+                raise
+            STAND_IN[vid] = alt
+            log(f"{vid}: playing it from {alt}")
+            RESOLVED[(vid, fmt)] = hit
+            return hit
+        raise RuntimeError("YouTube only plays this one to accounts confirmed as adults, "
+                           "and there's no other upload of it") from e
 
 
 def _resolve(vid, fmt):
@@ -2155,6 +2167,9 @@ def download(vid, fmt):
             log(f"{vid}: downloaded straight from YouTube in {time.time() - t_dl:.1f}s ({size / 1e6:.1f} MB)")
             fix_m4a(tmp, CACHE / f"{vid}.{ext}")
         except Exception as e:
+            if AGE_RE.search(str(e)) and not STAND_IN.get(vid):
+                log(f"{vid}: can't get it: {e}")
+                raise
             log(f"{vid}: fast download failed ({e}), using yt-dlp")
             tmp.unlink(missing_ok=True)
             RESOLVED.pop((vid, fmt), None)

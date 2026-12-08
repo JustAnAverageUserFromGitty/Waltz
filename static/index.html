@@ -1277,6 +1277,16 @@ async function showBackdrop(t) {
   $('#fBg').style.backgroundImage = 'none';
   $('#fArt').style.backgroundImage = `url('${art}')`; $('#mArt').style.backgroundImage = `url('${art}')`;
 }
+// A song that can't be had: on to the next one, but never round to the same song again (with repeat,
+// or a queue of just that song, it would try it again every few seconds without end).
+function skipBroken(t) {
+  if (!t || queue[qi]?.id !== t.id) return;
+  let n = qi < queue.length - 1 ? qi + 1 : repeat !== 'off' && queue.length ? 0 : -1;
+  if (n > -1 && queue[n].id === t.id) n = -1;
+  if (n > -1) { qi = n; return load(); }
+  if (repeat === 'off') return next(true);          // the end of the queue: autoplay's similar songs, if on
+  loading = false; holdOff(); updateNow();
+}
 const nextIndex = () => qi < queue.length - 1 ? qi + 1 : repeat === 'all' && queue.length ? 0 : -1;
 async function next(auto) {
   if (auto && repeat === 'one') { audio.currentTime = 0; audio.play(); return; }
@@ -1697,7 +1707,7 @@ audio.addEventListener('error', async () => {
       if (!(await checkPC())) { toast(navigator.onLine ? 'Your PC is off — playing your downloads' : "You're offline — playing your downloads"); return skipToSaved(); }
       const why = r ? await r.json().then(j => j.error || '').catch(() => '') : '';   // what went wrong on the PC (also in Settings › PC log)
       toast("Couldn't get that song" + (why ? ': ' + why.replace(/^ERROR:\s*/, '').slice(0, 140) : ''));
-      return setTimeout(() => next(true), why ? 4000 : 1200);
+      return setTimeout(() => skipBroken(t), why ? 4000 : 1200);
     }
   }
   // This iPhone can't play Opus -> switch to AAC. (Only when it fails right at the start with a
@@ -1715,7 +1725,7 @@ audio.addEventListener('error', async () => {
     setFmt('aac'); if (!audio.dataset.stream) await removeDownload(t.id); return load(true);
   }
   if (playWhole(t)) return;
-  loading = false; toast("Couldn't play that one — skipping"); updateNow(); setTimeout(() => next(true), 800);
+  loading = false; toast("Couldn't play that one — skipping"); updateNow(); setTimeout(() => skipBroken(t), 800);
 });
 /* Stuck-song guard. If a song gets stuck (time frozen while it says it's playing), reload it at
    the same spot; if that happens again, move on. If the time runs past the song's end without
