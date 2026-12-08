@@ -1,2 +1,2 @@
-2.40
-PO token helper: fewer bot checks from YouTube
+2.41
+Fewer lookups at once (less bot-checking), PO token messages in the log

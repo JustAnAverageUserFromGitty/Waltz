@@ -726,8 +726,10 @@ def search():
     parts = ", ".join(f"{k} at {v:.1f}s" for k, v in took.items())
     log(f"search took {time.time() - t_start:.1f}s ({len(out)} results{', classical' if is_cl else ''}; {parts})")
     f = request.args.get("f", "opus")
-    queue_prefetch([t["id"] for t in out[:2]], f)    # top results: fully ready
-    queue_resolve([t["id"] for t in out[2:10]], f)   # the next ones: links ready, so they start fast too
+    # Get the likeliest picks ready ahead of time. Few of them: a burst of lookups after every
+    # search looks like a bot to YouTube, which then bot-checks and refuses the PC.
+    queue_prefetch([t["id"] for t in out[:1]], f)    # the top result: fully ready
+    queue_resolve([t["id"] for t in out[1:3]], f)    # the next two: links ready
     return jsonify(out)
 
 
@@ -1227,9 +1229,44 @@ _ydl_free: dict = {}
 _ydl_lock = threading.Lock()
 
 
+class _PotLog:
+    """yt-dlp's messages about PO tokens (did it get one, did it send one) go in the PC log: at most
+    6 an hour, so it's clear whether the helper is doing its job without flooding the log."""
+    seen: list = []
+
+    def _note(self, msg):
+        if "[pot" not in msg and "PO Token" not in msg and "po_token" not in msg:
+            return
+        if "[pot:bgutil:script" in msg or "Cache Providers" in msg or "Cache Spec" in msg:   # (unused ways, noise)
+            return
+        now = time.time()
+        _PotLog.seen[:] = [t for t in _PotLog.seen if now - t < 3600]
+        if len(_PotLog.seen) < 6:
+            _PotLog.seen.append(now)
+            log("yt-dlp: " + re.sub(r"\s+", " ", msg)[:250])
+
+    def debug(self, msg):
+        self._note(msg)
+
+    def info(self, msg):
+        self._note(msg)
+
+    def warning(self, msg):
+        self._note(msg)
+
+    def error(self, msg):
+        pass
+
+
+# No more than 3 YouTube lookups at once (a burst of them looks like a bot).
+_lookups = threading.Semaphore(3)
+
+
 def _new_ydl(fmt, fast):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0],
             "socket_timeout": 20}           # a stuck connection to YouTube gives an error, instead of waiting forever
+    if fast == "po":
+        opts.update(verbose=True, logger=_PotLog(), no_warnings=False)
     if fast is True:
         # The quick way: ask as YouTube's Apple Vision Pro app only. That app's links need no
         # player code (no puzzle for Deno to solve) and no PO token, so with the web page, the
@@ -1254,7 +1291,8 @@ def ydl_info(fmt, fast, url):
     if y is None:
         y = _new_ydl(fmt, fast)
     try:
-        info = y.extract_info(url, download=False)
+        with _lookups:
+            info = y.extract_info(url, download=False)
         if isinstance(info, dict) and info.get("url"):
             if len(URL_YDL) > 400:
                 URL_YDL.clear()
@@ -1344,8 +1382,10 @@ def resolve(vid, fmt):
         except Exception as e:
             way = "full"
             if "not a bot" in str(e):     # YouTube won't take the quick way for now: don't waste time on it
+                was_on = time.time() >= QUICK_OFF[0]
                 QUICK_OFF[0] = time.time() + 3600
-                log(f"{vid}: YouTube asked the quick way to prove it's not a bot; using the full way for an hour")
+                if was_on:
+                    log(f"{vid}: YouTube asked the quick way to prove it's not a bot; using the full way for an hour")
             elif str(e) != "skipped":
                 log(f"{vid}: yt-dlp couldn't find it the quick way ({time.time() - t0:.1f}s): {str(e)[:300]}")
             try:
