@@ -1123,8 +1123,15 @@ let ready = null, preparing = '';   // the next song, already loaded and ready t
 function setMeta(t) {
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album || fromName, artwork: [{ src: artSrc(t) || '/icon.png', sizes: '544x544', type: 'image/jpeg' }] });
 }
+let tapT = 0, tapId = '', tapHow = '';   // when a song was asked for, to tell the PC how long it took to start
+audio.addEventListener('playing', () => {
+  const t = queue[qi]; if (!tapT || !t || t.id !== tapId) return;
+  const ms = Math.round(performance.now() - tapT); tapT = 0;
+  api('/api/started', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id, ms, how: tapHow }) }).catch(() => {});
+});
 async function load(retried, resume) {
   const t = queue[qi]; if (!t) return;
+  if (!retried && !resume) { tapT = performance.now(); tapId = t.id; tapHow = ready && ready.id === t.id ? 'ready' : saved.has(t.id) ? 'saved' : 'streamed'; }
   if (!resume) resumeAt = 0;
   const token = ++loadToken; pendingResume = false;
   if (ready && ready.id === t.id && !retried && !resumeAt) {

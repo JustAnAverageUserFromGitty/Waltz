@@ -1100,6 +1100,7 @@ def fetch_head(vid, fmt):
     if hit and time.time() - hit[2] < RESOLVE_TTL:
         return hit
     _, url, headers = resolve(vid, fmt)
+    t0 = time.time()
     r = http.get(url, headers={**headers, "Range": f"bytes=0-{HEAD_BYTES - 1}"}, timeout=15)
     if r.status_code != 206 or "/" not in r.headers.get("Content-Range", ""):
         raise RuntimeError("no range support")
@@ -1107,7 +1108,18 @@ def fetch_head(vid, fmt):
     while len(HEADS) >= 80:
         HEADS.pop(next(iter(HEADS)))
     HEADS[key] = hit
+    log(f"got the start of {vid} in {time.time() - t0:.1f}s")
     return hit
+
+
+@app.post("/api/started")
+def started():
+    """The phone says how long a song took to start playing after it was tapped."""
+    b = request.get_json(silent=True) or {}
+    vid, ms = str(b.get("id", ""))[:20], b.get("ms")
+    if ID_RE.match(vid) and isinstance(ms, (int, float)):
+        log(f"{vid}: playing on the phone {ms / 1000:.1f}s after it was tapped ({str(b.get('how', ''))[:20]})")
+    return jsonify(ok=True)
 
 
 def resolve(vid, fmt):
@@ -1204,6 +1216,7 @@ def queue_prefetch(ids, fmt="opus"):
 def pf_worker():
     while True:
         vid, fmt = pf_queue.get()
+        wait_for_foreground()
         try:
             download(vid, fmt)
         except Exception:
@@ -1217,6 +1230,20 @@ for _ in range(2):
     threading.Thread(target=pf_worker, daemon=True).start()
 
 # A second, lighter queue: only find the audio links (no download), for songs you might tap soon.
+# The song you tap comes first: while it's being found, the background work (getting the next
+# songs and search results ready) waits instead of competing with it for the PC and the network.
+FG = [0.0]
+
+
+def foreground(secs=6):
+    FG[0] = max(FG[0], time.time() + secs)
+
+
+def wait_for_foreground():
+    while time.time() < FG[0]:
+        time.sleep(0.25)
+
+
 rs_queue: "queue.Queue[tuple[str, str]]" = queue.Queue()
 rs_waiting: set = set()
 
@@ -1237,6 +1264,7 @@ def queue_resolve(ids, fmt="opus"):
 def rs_worker():
     while True:
         vid, fmt = rs_queue.get()
+        wait_for_foreground()
         try:
             fetch_head(vid, fmt)
         except Exception:
@@ -1257,6 +1285,7 @@ def prefetch():
     fmt = body.get("f", "opus")
     if body.get("now") and ids and fmt in FORMATS and ID_RE.match(ids[0]):
         # a finger just touched this song: find its link right away, ahead of the queue
+        foreground()
         threading.Thread(target=lambda: _quiet(fetch_head, ids[0], fmt), daemon=True).start()
         return jsonify(ok=True)
     if body.get("links"):
@@ -1296,6 +1325,8 @@ def audio(vid):
         abort(404)
     p = cached(vid, FORMATS[fmt][1])
     t0 = time.time()
+    if not p:
+        foreground()
     if not p and request.args.get("whole"):
         # streaming it broke off on the phone: get the whole file (yt-dlp if need be), then send it
         log(f"{vid}: getting the whole file first (streaming it didn't work)")
