@@ -556,6 +556,7 @@ def search():
     except Exception as e:
         res = None
         err = str(e)
+    took = {"songs": time.time() - t_start}
     out = [norm(r) for r in (res or []) if r.get("videoId")]
     if is_cl:
         out = classical.rank(out, q)      # the right piece, well-known performers, no "music for sleep"
@@ -563,6 +564,7 @@ def search():
         more = vids.result(timeout=12)
     except Exception:
         more = []
+    took["videos"] = time.time() - t_start
     if res is None and not more:
         return jsonify(error=err), 502
     have = {t["id"] for t in out}
@@ -583,6 +585,7 @@ def search():
     # the artists' own uploads first; then lyric videos and "official audio" uploads, music videos last
     extra.sort(key=lambda t: (not t["official"], {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]]))
     use_covers(extra, out)
+    took["covers"] = time.time() - t_start
     out += extra
     if scored:
         try:
@@ -627,7 +630,8 @@ def search():
     for t in out:
         for k in ("raw", "uploader", "official"):
             t.pop(k, None)
-    log(f"search took {time.time() - t_start:.1f}s ({len(out)} results{', classical' if is_cl else ''})")
+    parts = ", ".join(f"{k} at {v:.1f}s" for k, v in took.items())
+    log(f"search took {time.time() - t_start:.1f}s ({len(out)} results{', classical' if is_cl else ''}; {parts})")
     f = request.args.get("f", "opus")
     queue_prefetch([t["id"] for t in out[:2]], f)    # top results: fully ready
     queue_resolve([t["id"] for t in out[2:10]], f)   # the next ones: links ready, so they start fast too
