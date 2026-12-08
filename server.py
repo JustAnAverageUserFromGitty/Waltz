@@ -1067,15 +1067,70 @@ PLAYLIST_ONLY: dict = {}   # songs YouTube only offers as a streaming playlist, 
 QUICK_OFF = [0.0]   # until when the quick yt-dlp lookup is skipped (YouTube bot-checks it)
 
 
+URL_YDL: dict = {}      # audio link -> the yt-dlp that found it
+DIRECT_REFUSED: dict = {}   # audio links YouTube refused to hand to Waltz directly
+
+
+class _YdlResponse:
+    """yt-dlp's answer, looking like the requests answer the rest of the code expects."""
+    def __init__(self, r):
+        self.r, self.status_code, self.headers = r, r.status, r.headers
+
+    def iter_content(self, n):
+        while True:
+            chunk = self.r.read(n)
+            if not chunk:
+                return
+            yield chunk
+
+    @property
+    def content(self):
+        return b"".join(self.iter_content(64 * 1024))
+
+    def close(self):
+        try:
+            self.r.close()
+        except Exception:
+            pass
+
+
+def _ydl_get(url, headers):
+    """Fetch through the very yt-dlp that found the link: its cookies, headers and connection,
+    exactly as when yt-dlp downloads a song itself (which YouTube allows)."""
+    y = URL_YDL.get(url)
+    if y is None:
+        return None
+    from yt_dlp.networking import Request
+    try:
+        return _YdlResponse(y.urlopen(Request(url, headers=headers)))
+    except Exception as e:
+        log(f"YouTube refused yt-dlp's ask too: {str(e)[:150]}")
+        return None
+
+
 def yt_open(url, headers, start, end=None):
     """Asks YouTube for the first piece from `start` (to `end` at most): the response, or None."""
     stop = start + YT_PIECE - 1 if end is None else min(end, start + YT_PIECE - 1)
-    r = http.get(url, headers={**headers, "Range": f"bytes={start}-{stop}"}, stream=True, timeout=15)
-    if r.status_code != 206 or "/" not in r.headers.get("Content-Range", ""):
-        log(f"YouTube answered bytes {start}-{stop} with {r.status_code} ({r.headers.get('Content-Type', '?')}, "
-            f"{r.headers.get('Content-Range') or r.headers.get('Content-Length') or 'no size'})")
-        r.close()
-        return None
+    h = {**headers, "Range": f"bytes={start}-{stop}"}
+    r = None
+    if url not in DIRECT_REFUSED:
+        r = http.get(url, headers=h, stream=True, timeout=15)
+        if r.status_code != 206 or "/" not in r.headers.get("Content-Range", ""):
+            if r.status_code == 403:
+                DIRECT_REFUSED[url] = True
+                if len(DIRECT_REFUSED) > 400:
+                    DIRECT_REFUSED.clear()
+            else:
+                log(f"YouTube answered bytes {start}-{stop} with {r.status_code} ({r.headers.get('Content-Type', '?')}, "
+                    f"{r.headers.get('Content-Range') or r.headers.get('Content-Length') or 'no size'})")
+            r.close()
+            r = None
+    if r is None and url in DIRECT_REFUSED:
+        r = _ydl_get(url, h)                 # YouTube said no to the direct ask: ask the way yt-dlp does
+        if r is not None and (r.status_code != 206 or "/" not in r.headers.get("Content-Range", "")):
+            log(f"yt-dlp's ask for bytes {start}-{stop} got {r.status_code}")
+            r.close()
+            r = None
     return r
 
 
@@ -1137,7 +1192,12 @@ def ydl_info(fmt, fast, url):
     if y is None:
         y = _new_ydl(fmt, fast)
     try:
-        return y.extract_info(url, download=False)
+        info = y.extract_info(url, download=False)
+        if isinstance(info, dict) and info.get("url"):
+            if len(URL_YDL) > 400:
+                URL_YDL.clear()
+            URL_YDL[info["url"]] = y          # the yt-dlp that found it can also fetch it (see yt_open)
+        return info
     finally:
         with _ydl_lock:
             if len(_ydl_free[key]) < 6:
@@ -1173,11 +1233,14 @@ def fetch_head(vid, fmt):
         return hit
     _, url, headers = resolve(vid, fmt)
     t0 = time.time()
-    r = http.get(url, headers={**headers, "Range": f"bytes=0-{HEAD_BYTES - 1}"}, timeout=15)
-    if r.status_code != 206 or "/" not in r.headers.get("Content-Range", ""):
-        log(f"couldn't get the start of {vid}: YouTube answered {r.status_code} after {time.time() - t0:.1f}s")
+    r = yt_open(url, headers, 0, HEAD_BYTES - 1)
+    if r is None:
+        log(f"couldn't get the start of {vid} ({time.time() - t0:.1f}s)")
         raise RuntimeError("no range support")
-    hit = (r.content, int(r.headers["Content-Range"].rsplit("/", 1)[1]), time.time())
+    try:
+        hit = (r.content, yt_total(r), time.time())
+    finally:
+        r.close()
     while len(HEADS) >= 80:
         HEADS.pop(next(iter(HEADS)))
     HEADS[key] = hit
