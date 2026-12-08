@@ -42,7 +42,8 @@ LYRICS = DATA / "lyrics"
 LIB = DATA / "library.json"
 CONFIG = DATA / "config.json"
 PORT = int(os.environ.get("PORT", 8765))
-CACHE_GB = float(os.environ.get("CACHE_GB", 5))
+CACHE_GB = float(os.environ.get("CACHE_GB", 0.3))   # songs kept on the PC: 300 MB at most (about 100 songs)
+KEEP_DAYS = float(os.environ.get("WALTZ_KEEP_DAYS", 14))   # pictures, lyrics, beats and sheet music unused this long go
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 FORMATS = {  # what the phone asks for -> (yt-dlp format, file ext, mime)
     # A plain file first (protocol https): it can be fetched in pieces and played while it
@@ -1094,13 +1095,27 @@ def prune_cache():
     for p in list(files):
         if time.time() - p.stat().st_mtime > 2 * 86400:
             p.unlink(missing_ok=True); files.remove(p)
-    for folder in (PULSE, SHEETS):   # beat pulses and sheet music of songs not played for 3 months
+    old = KEEP_DAYS * 86400
+    for folder in (PULSE, SHEETS):   # beat pulses and sheet music (and score videos) of songs not played lately
         for p in folder.glob("*.json") if folder.exists() else []:
-            if time.time() - p.stat().st_atime > 90 * 86400 and time.time() - p.stat().st_mtime > 90 * 86400:
+            if time.time() - p.stat().st_atime > old and time.time() - p.stat().st_mtime > old:
                 p.unlink(missing_ok=True)
                 if folder == SHEETS:          # (and its page pictures)
                     import shutil as sh
                     sh.rmtree(SHEETS / p.stem, ignore_errors=True)
+    if SHEETS.exists():              # score videos whose sheet music details are gone
+        import shutil as sh
+        for d in SHEETS.iterdir():
+            if d.is_dir() and not (SHEETS / f"{d.name}.json").exists() and time.time() - d.stat().st_mtime > old:
+                sh.rmtree(d, ignore_errors=True)
+    for folder in (IMGS, LYRICS):    # album art, video frames and lyrics not used lately
+        for p in folder.iterdir() if folder.exists() else []:
+            try:
+                st = p.stat()
+                if p.is_file() and time.time() - max(st.st_atime, st.st_mtime) > old:
+                    p.unlink(missing_ok=True)
+            except OSError:
+                pass
     total, limit = sum(p.stat().st_size for p in files), CACHE_GB * 1024 ** 3
     for p in sorted(files, key=lambda p: p.stat().st_mtime):
         if total <= limit:
