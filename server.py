@@ -1548,6 +1548,8 @@ def with_cookies(opts):
     if have != _cookie_note[0]:
         _cookie_note[0] = have
         log("YouTube account: signed in with data\\youtube_cookies.txt" if have else
+            f"YouTube account: resting until {time.strftime('%H:%M', time.localtime(RATE_UNTIL[0]))} "
+            "(YouTube rate-limited it), signed out until then" if time.time() < RATE_UNTIL[0] else
             "YouTube account: none (optional: see 'YouTube's bot checks' in the README)")
     if have:
         opts["cookiefile"] = str(COOKIES)
