@@ -1289,13 +1289,34 @@ def _ydl_get(url, headers):
 
 
 AVAILABLE_AT: dict = {}   # audio link -> when YouTube lets it be downloaded (after the ad's time)
+EARLY: list = []          # how many seconds before the ad time was up YouTube let songs through
 
 
 def yt_open(url, headers, start, end=None):
     """Asks YouTube for the first piece from `start` (to `end` at most): the response, or None."""
-    wait = AVAILABLE_AT.get(url, 0) + 0.3 - time.time()
-    if wait > 0:
-        time.sleep(min(wait, 60))
+    ready_at = AVAILABLE_AT.get(url, 0) + 0.3
+    if ready_at > time.time():
+        # YouTube said when the song's ad time is up. Try a little sooner in case it lets the song
+        # through early (one small ask every 0.75 s), else wait until then.
+        probe = {**headers, "Accept-Encoding": "identity", "Range": "bytes=0-1"}
+        while ready_at - time.time() > 0.75:
+            try:
+                r = http.get(url, headers=probe, timeout=5)
+                ok = r.status_code == 206
+                r.close()
+            except requests.RequestException:
+                ok = False
+            if ok:
+                left = ready_at - 0.3 - time.time()
+                if len(EARLY) < 30:
+                    EARLY.append(left)
+                    if len(EARLY) in (1, 5, 30):
+                        log(f"YouTube let a song through {left:.1f}s before its ad time was up "
+                            f"(so far: {len(EARLY)} songs, {sum(EARLY) / len(EARLY):.1f}s early on average)")
+                break
+            time.sleep(0.75)
+        else:
+            time.sleep(max(0, ready_at - time.time()))
     stop = start + YT_PIECE - 1 if end is None else min(end, start + YT_PIECE - 1)
     # (no compression, as yt-dlp asks when it downloads a song: YouTube refused some of Waltz's asks)
     h = {**headers, "Accept-Encoding": "identity", "Range": f"bytes={start}-{stop}"}
