@@ -1245,10 +1245,10 @@ def tidy_storage():
     sheet music files not used lately, and the oldest pictures past the limit. Then the songs
     (prune_cache). Says in the log how much it freed."""
     freed, kept_back = 0, []
-    # Once (2.85): the PC's saved songs go. Before 2.80, an age-restricted song could be saved as
+    # Once (2.86): the PC's saved songs go. Before 2.80, an age-restricted song could be saved as
     # someone else's version (a piano cover) and played as that from then on. They're only kept for
     # quicker replays, and come back when played.
-    once = DATA / "cache_reset_285.txt"
+    once = DATA / "cache_reset_286.txt"
     if not once.exists():
         for p in list(CACHE.iterdir()):
             try:
@@ -1769,11 +1769,12 @@ def stand_ins(vid):
     (Found nothing: looked for again after 10 minutes.)"""
     if vid in ALTS and (ALTS[vid] or time.time() - NO_STAND.get(vid, 0) < 600):
         return ALTS[vid]
-    alts, names = [], []
+    alts, names, length = [], [], 0
     if vid in META:                                   # the name it had in the search results
         names.append(META[vid])
     try:
         d = (yt.get_song(vid) or {}).get("videoDetails") or {}
+        length = int(d.get("lengthSeconds") or 0)
         if d.get("title"):
             names.append((d["title"], re.sub(r"\s*(- Topic|VEVO)$", "", d.get("author") or "")))
     except Exception as e:
@@ -1783,9 +1784,9 @@ def stand_ins(vid):
         if not want:
             continue
         q = f"{JUNK.sub('', title)} {artist}".strip()
-        for kind in ("songs", "videos"):
+        for kind in ("songs", "videos", "web"):
             try:
-                results = yt.search(q, filter=kind, limit=10)
+                results = search_web(q, 10) if kind == "web" else yt.search(q, filter=kind, limit=10)
             except Exception as e:
                 log(f"{vid}: couldn't look for another upload of it: {str(e)[:150]}")
                 continue
@@ -1797,25 +1798,32 @@ def stand_ins(vid):
                 if r.get("videoId") and r["videoId"] != vid and r["videoId"] not in alts and got \
                         and (got in want or want in got) and same_artist:
                     alts.append(r["videoId"])
-                    TITLES[r["videoId"]] = f"{r.get('title') or ''} {' '.join(x.get('name') or '' for x in r.get('artists') or [])}"
+                    album = (r.get("album") or {}).get("name", "") if isinstance(r.get("album"), dict) else ""
+                    TITLES[r["videoId"]] = f"{r.get('title') or ''} {' '.join(x.get('name') or '' for x in r.get('artists') or [])} {album}"
+                    LENGTHS[r["videoId"]] = r.get("duration_seconds") or secs(r.get("duration") or r.get("length")) or 0
         if alts:
             break
     # Someone else's version (a piano cover, karaoke, a remix...) only if nothing else plays
-    def other_version(a):
+    def order(a):
         t = TITLES.get(a, "")
-        return bool(COVER_RE.search(t)) and not any(COVER_RE.search(n[0] or "") for n in names)
-    alts = sorted(alts, key=other_version)[:4]
+        cover = bool(COVER_RE.search(t)) and not any(COVER_RE.search(n[0] or "") for n in names)
+        n = LENGTHS.get(a) or 0
+        off = bool(length and n and abs(n - length) > 10)    # a different length: likely another recording
+        lyric = bool(LYRIC.search(t) or re.search(r"\blyrics?\b", t, re.I))
+        return (cover, off, not lyric)
+    alts = sorted(alts, key=order)[:4]
     ALTS[vid] = alts
     if not alts:
         NO_STAND[vid] = time.time()
     log(f"{vid}: YouTube only plays it to accounts confirmed as adults; "
-        + (f"trying other uploads of the same song ({', '.join(alts)})" if alts else
+        + (f"trying other uploads of the same song: " + "; ".join(f"{a} ({TITLES.get(a, '').strip()[:60]})" for a in alts) if alts else
            f"no other upload of it found (looked for: {'; '.join(f'{t} by {a}' for t, a in names) or 'no name'})"))
     return alts
 
 
 ALTS: dict = {}           # age-restricted video -> other uploads of the same song to try
-TITLES: dict = {}         # those uploads' titles (and channels)
+TITLES: dict = {}         # those uploads' titles (and channels, album)
+LENGTHS: dict = {}        # and their lengths in seconds
 COVER_RE = re.compile(r"\b(cover|piano|karaoke|instrumental|remix|sped up|slowed|nightcore|8d|reverb|"
                       r"acoustic|live|tribute|lullaby|guitar|violin|orchestra|music box|8-bit|tutorial)\b", re.I)
 NO_STAND: dict = {}
