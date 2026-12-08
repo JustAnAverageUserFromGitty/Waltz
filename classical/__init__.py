@@ -219,6 +219,37 @@ def score_video(title, channel):
     return bool(SCORE_WORDS.search(title or "")) and not NOT_SCORE.search(title or "")
 
 
+# Well-known piano YouTubers (piano only, beautifully recorded): their videos of a piece come
+# first in classical searches. Names as plain() writes them.
+PIANO_CHANNELS = {"rousseau", "patrik pietschmann", "tiffany poon", "valentina lisitsa", "paul barton",
+                  "lord vinheteiro", "kassia", "pianella piano", "jacob s piano", "peter bence", "nahre sol",
+                  "vikingur olafsson", "lang lang", "yuja wang", "kimiko ishizaka", "cateen", "marasy8",
+                  "animenz piano sheets", "fonzi m", "costantino carrara", "jova musique", "sheet music boss"}
+
+
+def piano_channel(channel):
+    ch = re.sub(r"\s*-\s*topic$", "", plain(channel)).strip()
+    return ch in PIANO_CHANNELS or ch.replace("official", "").strip() in PIANO_CHANNELS
+
+
+def fits(title, q):
+    """True when a video's title is the piece searched for: the composer (if one was named),
+    the same catalogue numbers, and the kind of piece."""
+    query, text = plain(q), " ".join(ALIASES.get(w, w) or w for w in plain(title).split())
+    who = set(re.findall(r"[a-z][a-z\-]+", query)) & set(COMPOSERS)
+    if who and not any(re.search(rf"\b{re.escape(w)}\b", text) for w in who):
+        return False
+    nums, theirs = _numbers(q), _numbers(title)
+    for n in nums:
+        if n not in theirs and not (n[2] is None and any(m[:2] == n[:2] for m in theirs)):
+            return False
+    forms = set(re.findall(FORM_WORDS, query))
+    if forms and not any(f in text for f in forms):
+        return False
+    words = _words(q) - set(who) - _words("op no in major minor flat sharp the a of and piano")
+    return not words or len(words & _words(title)) >= max(1, len(words) // 2)
+
+
 # ---- searching for classical music ----
 # Short and misspelt names people type, and the full name to search for
 ALIASES = {"rach": "rachmaninoff", "rachmaninov": "rachmaninoff", "rachmaninof": "rachmaninoff", "rachmaninow": "rachmaninoff",
@@ -240,6 +271,26 @@ rostropovich oistrakh heifetz solti haitink jansons nezet-seguin""".split()
 JUNK = re.compile(r"\b(relax\w*|sleep\w*|study\w*|lo-?fi|8[- ]?bit|ringtone|meditation|baby|babies|music box|hours?|loop|"
                   r"remix|trap|cover|easy|tutorial|karaoke|spa|focus|chill|bgm|epic version|slowed|sped up|reverb)\b", re.I)
 
+# Pieces people search for by name alone, and who wrote them ("fur elise" -> beethoven)
+FAMOUS = {"fur elise": "beethoven", "moonlight sonata": "beethoven", "pathetique": "beethoven", "ode to joy": "beethoven",
+          "clair de lune": "debussy", "arabesque": "debussy", "golliwog": "debussy",
+          "gymnopedie": "satie", "gnossienne": "satie", "la campanella": "liszt", "liebestraum": "liszt",
+          "hungarian rhapsody": "liszt", "un sospiro": "liszt", "canon in d": "pachelbel", "turkish march": "mozart",
+          "rondo alla turca": "mozart", "eine kleine nachtmusik": "mozart", "lacrimosa": "mozart",
+          "flight of the bumblebee": "rimsky-korsakov", "winter wind": "chopin", "revolutionary etude": "chopin",
+          "fantaisie impromptu": "chopin", "fantasie impromptu": "chopin", "raindrop prelude": "chopin",
+          "minute waltz": "chopin", "heroic polonaise": "chopin", "black key etude": "chopin", "aeolian harp": "chopin",
+          "ocean etude": "chopin", "butterfly etude": "chopin", "the entertainer": "scott joplin",
+          "maple leaf rag": "scott joplin", "rhapsody in blue": "gershwin", "the four seasons": "vivaldi",
+          "air on the g string": "bach", "goldberg variations": "bach", "toccata and fugue": "bach",
+          "jesu joy": "bach", "swan lake": "tchaikovsky", "nutcracker": "tchaikovsky", "dance of the sugar plum": "tchaikovsky",
+          "bolero": "ravel", "pavane": "faure", "boléro": "ravel", "in the hall of the mountain king": "grieg",
+          "morning mood": "grieg", "la valse": "ravel", "jeux d eau": "ravel", "traumerei": "schumann",
+          "rach 2": "rachmaninoff", "rach 3": "rachmaninoff", "pictures at an exhibition": "mussorgsky",
+          "danse macabre": "saint-saens", "carnival of the animals": "saint-saens",
+          "spring waltz": "chopin", "nocturne in e flat": "chopin", "etude op 10": "chopin", "transcendental etude": "liszt",
+          "mephisto waltz": "liszt", "funeral march": "chopin", "the planets": "holst", "new world symphony": "dvorak"}
+
 
 def search_text(q):
     """A classical search as YouTube Music understands it best: "rach prelude 3 2" ->
@@ -247,6 +298,11 @@ def search_text(q):
     words = q.split()
     fixed = [ALIASES.get(plain(w).strip(".,"), w) or w for w in words]
     out = " ".join(fixed)
+    if not is_classical(out):
+        p = plain(out).replace("'", " ")
+        who = next((c for name, c in FAMOUS.items() if re.search(rf"\b{re.escape(plain(name))}", p)), None)
+        if who:
+            out = f"{who} {out}"
     if not is_classical(out):
         return q
     out = re.sub(r"\b(bwv|kv|k|woo|hob|rv|d)\.?\s*(\d+)", lambda m: ("K." if m.group(1).lower() in ("k", "kv") else m.group(1).upper()) + " " + m.group(2), out, flags=re.I)

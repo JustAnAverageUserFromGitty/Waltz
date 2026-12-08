@@ -545,6 +545,8 @@ def search():
     vids = pool.submit(search_videos, q)
     # classical: videos with the sheet music moving along with the recording come first
     scored = pool.submit(search_videos, q + " score") if is_cl else None
+    # ...and before those, the piece played by the well-known piano YouTubers (Rousseau and co.)
+    pianod = pool.submit(search_videos, q + " piano") if is_cl else None
     try:
         res = yt.search(q, filter="songs", limit=30)
     except Exception as e:
@@ -598,6 +600,23 @@ def search():
             top.append(t)
         # the well-known score channels before anyone else's, and no more than 4
         top.sort(key=lambda t: re.sub(r"\s*-\s*topic$", "", classical.plain(t["uploader"])).strip() not in classical.SCORE_CHANNELS)
+        top = top[:4]
+        ids = {t["id"] for t in top}
+        out = top + [t for t in out if t["id"] not in ids]
+    if pianod:
+        try:
+            pv = pianod.result(timeout=12)
+        except Exception:
+            pv = []
+        top, seen = [], set()
+        for t in pv + more:
+            if t["id"] in seen or not classical.piano_channel(t["uploader"]) or t["duration"] < 60 \
+                    or not classical.fits(t["raw"], q):
+                continue
+            seen.add(t["id"])
+            title = re.sub(r"\s*[\(\[][^\)\]]*\b(piano|synthesia|tutorial)\b[^\)\]]*[\)\]]", "", t["title"], flags=re.I).strip(" -|") or t["title"]
+            t.update(title=title, kind="piano", album="Piano" if t["artist"] == t["uploader"] else "Piano · " + t["uploader"])
+            top.append(t)
         top = top[:4]
         ids = {t["id"] for t in top}
         out = top + [t for t in out if t["id"] not in ids]
@@ -1016,6 +1035,7 @@ def yt_pieces(url, headers, start, end, first=None):
         r = first or yt_open(url, headers, pos, end)
         first = None
         if r is None:
+            log(f"YouTube stopped sending a song at byte {pos} of {end + 1}")
             raise RuntimeError("YouTube stopped sending the song")
         got = 0
         try:
@@ -1033,6 +1053,7 @@ def yt_pieces(url, headers, start, end, first=None):
         else:
             tries += 1
             if tries >= 3:
+                log(f"YouTube sent nothing more of a song at byte {pos} of {end + 1}")
                 raise RuntimeError("YouTube stopped sending the song")
 
 
@@ -1137,7 +1158,8 @@ def download(vid, fmt):
             if size < 10000 or (want and size != want):     # cut off partway: never keep half a song
                 raise RuntimeError("incomplete file")
             os.replace(tmp, CACHE / f"{vid}.{ext}")
-        except Exception:
+        except Exception as e:
+            log(f"{vid}: fast download failed ({e}), using yt-dlp")
             tmp.unlink(missing_ok=True)
             RESOLVED.pop((vid, fmt), None)
             _download_ytdlp(vid, fmt)
@@ -1257,6 +1279,14 @@ def audio(vid):
         abort(404)
     p = cached(vid, FORMATS[fmt][1])
     t0 = time.time()
+    if not p and request.args.get("whole"):
+        # streaming it broke off on the phone: get the whole file (yt-dlp if need be), then send it
+        log(f"{vid}: getting the whole file first (streaming it didn't work)")
+        try:
+            p = download(vid, fmt)
+        except Exception as e:
+            log(f"{vid}: couldn't download it either: {e}")
+            return jsonify(error=str(e)[:300]), 502
     if not p:
         head = HEADS.get((vid, fmt))
         if head and time.time() - head[2] < RESOLVE_TTL:
@@ -1271,8 +1301,8 @@ def audio(vid):
                 if not request.headers.get("Range", "").startswith("bytes=0-1"):
                     log(f"started {vid} from YouTube in {time.time() - t0:.1f}s")
                 return resp
-        except Exception:
-            pass
+        except Exception as e:
+            log(f"{vid}: couldn't stream it from YouTube: {e}")
         try:
             p = download(vid, fmt)
         except Exception as e:

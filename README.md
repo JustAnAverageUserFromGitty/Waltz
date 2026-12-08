@@ -97,13 +97,23 @@ Commons sheet music (its catalogue is in `classical/`), and downloads the score'
 MIDI files, to tell which movement is playing). The pages are drawn from the PDF at your phone's
 screen size (`sheetpdf.py`). The PC gets the next song in your queue ready ahead of time.
 
-### Score videos
+### Piano channels and score videos
 
-When you search for a classical piece, videos that show the printed score moving along with the
-recording come first, under **With the sheet music** (from channels such as incipitsify, gerubach and
+When you search for a classical piece, the well-known piano YouTubers' videos of it come first, under
+**Piano channels** (Rousseau, Patrik Pietschmann, Tiffany Poon, Valentina Lisitsa, Paul Barton and
+others; the list is `PIANO_CHANNELS` in `classical/__init__.py`). Only videos of the very piece you
+searched for are shown. Famous pieces can be searched by name alone ("clair de lune", "la campanella",
+"fur elise"): Waltz adds the composer.
+
+Next, videos that show the printed score moving along with the
+recording come, under **With the sheet music** (from channels such as incipitsify, gerubach and
 Score Follower, or videos titled "with score"). Play one and the note button shows the video's picture,
 kept in step with the music: the score and the recording always match. The PC downloads just the
 picture (720p) once.
+
+If streaming a song breaks off partway (it happens most with long pieces), the phone has the PC
+download the whole file and carries on from the same spot, instead of skipping the song. Why it
+broke is written in `data\tunes.log`.
 
 Other search results put the official versions first: songs from YouTube Music's catalogue, then
 the artists' own uploads (their channel, VEVO, official videos), then everyone else's.

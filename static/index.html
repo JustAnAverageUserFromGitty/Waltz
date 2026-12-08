@@ -703,7 +703,7 @@ function rows(tracks, key, edit, head) {
   return tracks.map((t, i) => `${head ? head(t, i) : ''}<div class="row ${off && !saved.has(t.id) ? 'off' : ''}" data-list="${key}" data-i="${i}">
     <div class="cov" style="background-image:url('${artSrc(t)}')"></div>
     <div class="meta"><div class="t ${cur === t.id ? 'playing' : ''}">${esc(t.title)}</div>
-    <div class="a">${mark(t.id)}<span>${esc(t.artist)}${/^(Lyric video|Audio|via |Score video)/.test(t.album || '') ? ' · ' + esc(t.album) : ''}</span></div></div>
+    <div class="a">${mark(t.id)}<span>${esc(t.artist)}${/^(Lyric video|Audio|via |Score video|Piano)/.test(t.album || '') ? ' · ' + esc(t.album) : ''}</span></div></div>
     ${edit ? '<span class="grip" data-grip>≡</span>' : '<button class="more" data-more>⋯</button>'}</div>`).join('');
 }
 function plRows(pl) {
@@ -858,14 +858,16 @@ function renderResults() {
     return;
   }
   el.onclick = null;
-  const songs = search.results.filter(t => !t.channel), chans = search.results.filter(t => t.channel && t.kind !== 'score');
+  const songs = search.results.filter(t => !t.channel), chans = search.results.filter(t => t.channel && t.kind !== 'score' && t.kind !== 'piano');
   const scores = search.results.filter(t => t.kind === 'score');   // classical: the sheet music moves along, first
-  const scorePart = scores.length ? `<h2 class="chhead">With the sheet music</h2>` + rows(scores, 'searchs') : '';
+  const pianos = search.results.filter(t => t.kind === 'piano');   // classical: Rousseau and the other piano YouTubers, first of all
+  const scorePart = (pianos.length ? `<h2 class="chhead">Piano channels</h2>` + rows(pianos, 'searchp') : '') +
+    (scores.length ? `<h2 class="chhead">With the sheet music</h2>` + rows(scores, 'searchs') : '');
   // Searched for a channel by name (e.g. "jschlatt christmas")? Show its uploads first.
   const q = search.q.toLowerCase(), named = a => a && q.includes(a.toLowerCase().split(',')[0].trim());
   const chFirst = chans.some(t => named(t.artist)) && !songs.some(t => named(t.artist));
   const chPart = chans.length ? `<h2 class="chhead">YouTube channels &amp; lyric videos</h2>` + rows(chans, 'searchc') : '';
-  const songPart = songs.length ? (chFirst || scores.length ? `<h2 class="chhead">Songs</h2>` : '') + rows(songs, 'search') : '';
+  const songPart = songs.length ? (chFirst || scores.length || pianos.length ? `<h2 class="chhead">Songs</h2>` : '') + rows(songs, 'search') : '';
   el.innerHTML = '<div style="height:10px"></div>' + ((scorePart + (chFirst ? chPart + songPart : songPart + chPart)) || '<div class="empty">No results</div>');
 }
 function recentSearches() { try { return JSON.parse(localStorage.getItem('searches')) || []; } catch { return []; } }
@@ -979,7 +981,7 @@ $('#main').addEventListener('click', e => {
   const key = row.dataset.list, list = lists[key], i = +row.dataset.i;
   if (t.closest('[data-more]')) return trackMenu(list[i], key === 'pl' ? view.id : null);
   if (!canStream() && !saved.has(list[i].id)) return toast(navigator.onLine ? "Not downloaded, and your PC is off" : "Not downloaded — you're offline");
-  if (key === 'search' || key === 'searchc' || key === 'searchs') return playList([list[i]], 0, false, 'Search');
+  if (key === 'search' || key === 'searchc' || key === 'searchs' || key === 'searchp') return playList([list[i]], 0, false, 'Search');
   playList(list, i, shuffle, key === 'pl' ? getPl(view.id).name : listNames[key] || '');
 });
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => go({ name: b.dataset.tab }));
@@ -1137,7 +1139,7 @@ async function load(retried, resume) {
     if (autoSaveOn() || downloading.has(t.id)) download(t);
     if (curURL) { URL.revokeObjectURL(curURL); curURL = null; }
     audio.dataset.fmt = fmt; audio.dataset.retried = retried ? '1' : ''; audio.dataset.stream = '1';
-    audio.src = `/api/audio/${t.id}?f=${fmt}`;
+    audio.src = `/api/audio/${t.id}?f=${fmt}${wholeIds.has(t.id) ? '&whole=1' : ''}`;
     if (resumeAt) { const at = resumeAt; resumeAt = 0; audio.addEventListener('loadedmetadata', () => { audio.currentTime = at; }, { once: true }); }
     audio.play().catch(() => { if (token === loadToken) { loading = false; updateNow(); } });
     saveState(true); prepareNext(); warm(queue.slice(qi + 2, qi + 5));
@@ -1226,6 +1228,17 @@ function cycleRepeat() { repeat = repeat === 'off' ? 'all' : repeat === 'all' ? 
 // connection when that is likely, and if pressing play still doesn't start the sound
 // within a few seconds, reload it at the same spot.
 let pausedAt = 0, playWatch = 0;
+// Streaming a song from YouTube through the PC broke off (it happens most with long pieces):
+// have the PC get the whole file first and play that, instead of skipping the song.
+const wholeIds = new Set();
+let wholeWait = 0;                   // when it started waiting for the whole file
+audio.addEventListener('playing', () => { wholeWait = 0; });
+function playWhole(t) {
+  if (!t || wholeIds.has(t.id) || !audio.dataset.stream) return false;
+  wholeIds.add(t.id); wholeWait = Date.now(); toast('Getting the whole piece first — one moment');
+  resumeAt = audio.currentTime || 0; loading = true; updateNow();
+  load(!!audio.dataset.retried, true); return true;
+}
 function reloadHere() {
   if (qi < 0) return;
   resumeAt = audio.currentTime || resumeAt || 0;
@@ -1559,9 +1572,13 @@ audio.addEventListener('error', async () => {
     const ok = await fetch(audio.src, { headers: { Range: 'bytes=0-1' } }).then(r => r.ok).catch(() => false);
     if (!ok) { loading = false; updateNow(); if (!(await checkPC())) { toast(navigator.onLine ? 'Your PC is off — playing your downloads' : "You're offline — playing your downloads"); return skipToSaved(); } toast("Couldn't get that song"); return setTimeout(() => next(true), 1200); }
   }
-  if (audio.dataset.fmt === 'opus' && !audio.dataset.retried) {   // this iPhone can't play Opus -> switch to AAC
+  // This iPhone can't play Opus -> switch to AAC. (Only when it fails right at the start with a
+  // format error: a stream that breaks off partway is the connection, not the format.)
+  const fmtErr = audio.error && (audio.error.code === 4 || (audio.error.code === 3 && audio.currentTime < 1));
+  if (audio.dataset.fmt === 'opus' && !audio.dataset.retried && fmtErr) {
     setFmt('aac'); if (!audio.dataset.stream) await removeDownload(t.id); return load(true);
   }
+  if (playWhole(t)) return;
   loading = false; toast("Couldn't play that one — skipping"); updateNow(); setTimeout(() => next(true), 800);
 });
 /* Stuck-song guard. If a song gets stuck (time frozen while it says it's playing), reload it at
@@ -1575,12 +1592,14 @@ setInterval(() => {
   if (wdSong !== t.id) { wdSong = t.id; wdStuck = 0; }
   const c = audio.currentTime, d = isFinite(audio.duration) && audio.duration ? audio.duration : (t.duration || 0);
   if (d && c > d + 2) { wdSame = 0; return next(true); }
+  if (wholeWait && Date.now() - wholeWait < 90000) { wdSame = 0; loading = wdSet = true; updateNow(); return; }   // the PC is getting the whole file: give it time
   if (Math.abs(c - wdLast) < 0.05) wdSame++; else { wdSame = 0; wdClear(); }
   wdLast = c;
   if (!loading && wdSame >= 2) { loading = wdSet = true; updateNow(); }   // show it's catching up
   if (wdSame >= 10) {                                                // ~10 s with nothing coming
     wdSame = 0;
-    if (++wdStuck >= 2 || !canStream()) { toast("That song got stuck — skipping"); return next(true); }
+    if (++wdStuck >= 2 && canStream() && playWhole(t)) return;
+    if (wdStuck >= 3 || !canStream()) { toast("That song got stuck — skipping"); return next(true); }
     reloadHere();
   }
 }, 1000);
