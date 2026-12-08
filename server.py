@@ -1299,6 +1299,10 @@ def yt_open(url, headers, start, end=None):
         # YouTube said when the song's ad time is up. Try a little sooner in case it lets the song
         # through early (one small ask every 0.5 s), else wait until then. (It does: ~2 s early.)
         probe = {**headers, "Accept-Encoding": "identity", "Range": "bytes=0-1"}
+        # (YouTube lets songs through at most ~2-3 s early, so asking sooner than 3 s before is
+        # just more refusals, which look odd to YouTube)
+        if ready_at - time.time() > 3.3:
+            time.sleep(ready_at - time.time() - 3.3)
         while ready_at - time.time() > 0.5:
             try:
                 r = http.get(url, headers=probe, timeout=5)
