@@ -1297,9 +1297,9 @@ def yt_open(url, headers, start, end=None):
     ready_at = AVAILABLE_AT.get(url, 0) + 0.3
     if ready_at > time.time():
         # YouTube said when the song's ad time is up. Try a little sooner in case it lets the song
-        # through early (one small ask every 0.75 s), else wait until then.
+        # through early (one small ask every 0.5 s), else wait until then. (It does: ~2 s early.)
         probe = {**headers, "Accept-Encoding": "identity", "Range": "bytes=0-1"}
-        while ready_at - time.time() > 0.75:
+        while ready_at - time.time() > 0.5:
             try:
                 r = http.get(url, headers=probe, timeout=5)
                 ok = r.status_code == 206
@@ -1314,7 +1314,7 @@ def yt_open(url, headers, start, end=None):
                         log(f"YouTube let a song through {left:.1f}s before its ad time was up "
                             f"(so far: {len(EARLY)} songs, {sum(EARLY) / len(EARLY):.1f}s early on average)")
                 break
-            time.sleep(0.75)
+            time.sleep(0.5)
         else:
             time.sleep(max(0, ready_at - time.time()))
     stop = start + YT_PIECE - 1 if end is None else min(end, start + YT_PIECE - 1)
@@ -1444,6 +1444,10 @@ SIGNED_IN_CLIENTS = [c for c in os.environ.get("WALTZ_SIGNED_IN_CLIENTS", "tv_do
 STUDIO = [0]          # YouTube Studio's failures in a row
 
 
+SKIP_PAGE = [True]    # signed in, skip YouTube's watch page in lookups (turned off if lookups fail)
+PAGE_FAILS = [0]
+
+
 def studio_result(ok):
     if not has_cookies() or SIGNED_IN_CLIENTS == ["tv_downgraded"] or STUDIO[0] >= 3:
         return
@@ -1486,6 +1490,9 @@ def _new_ydl(fmt, fast):
                                               "skip": ["hls", "dash", "translated_subs"]}}
     elif fast == "po":
         opts["extractor_args"] = {"youtube": {"player_client": first_clients()}}
+        if has_cookies() and SKIP_PAGE[0]:
+            # the TV app needs nothing from YouTube's watch page (about 1 MB): one request less
+            opts["extractor_args"]["youtube"]["player_skip"] = ["webpage", "initial_data"]
     elif fast == "po_all":
         opts["extractor_args"] = {"youtube": {"player_client": PO_CLIENTS}}
     if fast is not True:
@@ -1496,10 +1503,11 @@ def _new_ydl(fmt, fast):
 def ydl_info(fmt, fast, url):
     """yt-dlp's details for a link, from a warm yt-dlp if one is free."""
     fast = fast or ("po" if POT_UP[0] or has_cookies() else False)      # the full way also asks as the apps that use PO tokens
-    key = (fmt, fast)
-    # Only the quick way reuses a warm yt-dlp. The full way starts afresh each time: its links
-    # come with a PO token for that one lookup, and links from a reused yt-dlp were refused (403).
-    reuse = fast is True
+    # A warm yt-dlp (already set up, the YouTube player code already worked out) is reused, which
+    # saves time on every lookup. (2.43 to 2.64 made a fresh one for the full way, thinking reused
+    # ones were refused: the refusals were YouTube's ad time.)
+    key = (fmt, fast, tuple(first_clients()) if fast == "po" else (), SKIP_PAGE[0] and has_cookies())
+    reuse = True
     with _ydl_lock:
         free = _ydl_free.setdefault(key, [])
         y = free.pop() if free and reuse else None
@@ -1636,8 +1644,15 @@ def resolve(vid, fmt):
                 if info.get("protocol") != "https" or not info.get("url"):
                     raise RuntimeError(f"no plain audio file (format {info.get('format_id')}, {info.get('protocol')})")
                 studio_result(True)
+                PAGE_FAILS[0] = 0
             except Exception as e:
                 studio_result(False)
+                if SKIP_PAGE[0] and has_cookies():
+                    PAGE_FAILS[0] += 1
+                    if PAGE_FAILS[0] >= 2:       # (twice in a row: not just one song that's unavailable)
+                        SKIP_PAGE[0] = False
+                        log(f"{vid}: lookups without YouTube's watch page failed twice in a row: "
+                            "Waltz fetches the page again from now on")
                 if not POT_UP[0] or first_clients() == PO_CLIENTS:
                     why = "" if has_cookies() or POT_UP[0] else ", no PO token helper yet"
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s{why}): {str(e)[:300]}")

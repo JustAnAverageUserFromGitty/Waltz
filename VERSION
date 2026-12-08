@@ -1,2 +1,2 @@
-2.64
-Tries a song a little before its ad time is up, in case YouTube lets it through early
+2.65
+Quicker lookups: a warm yt-dlp is reused, and the watch page is skipped when signed in
