@@ -1392,7 +1392,8 @@ class _PotLog:
     at most 6 an hour. The routine lines (which helpers exist, a token was made) are left out."""
     seen: list = []
     ROUTINE = ("[pot:bgutil:script", "Cache Providers", "Cache Spec", "PO Token Providers", "Detected experiment",
-               "No base_url", "Generating a", "Retrieved a")
+               "No base_url", "Generating a", "Retrieved a",
+               "Missing required Data Sync ID")   # (signed in, the TV app needs no PO token: harmless)
 
     def _note(self, msg):
         if "[pot" not in msg and "PO Token" not in msg and "po_token" not in msg:
