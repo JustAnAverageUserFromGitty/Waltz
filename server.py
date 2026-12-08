@@ -1680,7 +1680,8 @@ def _download_ytdlp(vid, fmt):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": fmt_str,
             "outtmpl": str(CACHE / f"{vid}.dl.%(ext)s")}
     info = None
-    for clients in (([PO_FIRST] if PO_FIRST == PO_CLIENTS else [PO_FIRST, PO_CLIENTS]) if POT_UP[0] else [None]):
+    tries = ([PO_FIRST] if PO_FIRST == PO_CLIENTS else [PO_FIRST, PO_CLIENTS]) if POT_UP[0] else [None]
+    for clients in tries:
         if clients:
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
         try:
@@ -1688,7 +1689,7 @@ def _download_ytdlp(vid, fmt):
                 info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
             break
         except Exception:
-            if clients is PO_CLIENTS:
+            if clients is tries[-1]:
                 raise
     got = CACHE / f"{vid}.dl.{info.get('ext', ext)}"
     if got.exists():
