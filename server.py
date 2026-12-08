@@ -729,8 +729,17 @@ def search():
     f = request.args.get("f", "opus")
     # Get the likeliest picks ready ahead of time. Few of them: a burst of lookups after every
     # search looks like a bot to YouTube, which then bot-checks and refuses the PC.
-    queue_prefetch([t["id"] for t in out[:1]], f)    # the top result: fully ready
-    queue_resolve([t["id"] for t in out[1:3]], f)    # the next two: links ready
+    if has_cookies() and f in FORMATS:
+        # Signed in, YouTube doesn't bot-check lookups: get the top 3 fully ready right away, all at
+        # once. YouTube holds each song back for an ad's length (~5 s) from its lookup, so that time
+        # runs out while you're still reading the results, and tapping one starts it in a second.
+        for vid in [t["id"] for t in out[:3]]:
+            if ID_RE.match(vid) and not cached(vid, FORMATS[f][1]) and (vid, f) not in search_ready:
+                search_ready.add((vid, f))
+                search_pool.submit(_ready_now, vid, f)
+    else:
+        queue_prefetch([t["id"] for t in out[:1]], f)    # the top result: fully ready
+        queue_resolve([t["id"] for t in out[1:3]], f)    # the next two: links ready
     return jsonify(out)
 
 
@@ -1090,10 +1099,22 @@ def cached(vid, ext):
 
 
 def prune_cache():
-    files = [p for p in CACHE.iterdir() if p.is_file() and p.suffix in (".webm", ".m4a")]
+    # (other songs can be downloading meanwhile: their files come and go while this runs)
+    stats = {}
+    for p in list(CACHE.iterdir()):
+        try:
+            st = p.stat()
+            if ".dl." in p.name or p.name.endswith((".part", ".fix", ".ytdl")):
+                if time.time() - st.st_mtime > 86400:       # left over from a download that died
+                    p.unlink(missing_ok=True)
+            elif p.suffix in (".webm", ".m4a"):
+                stats[p] = st
+        except OSError:
+            pass
+    files = list(stats)
     # songs got ready ahead of time but never picked up by the phone: drop after 2 days
     for p in list(files):
-        if time.time() - p.stat().st_mtime > 2 * 86400:
+        if time.time() - stats[p].st_mtime > 2 * 86400:
             p.unlink(missing_ok=True); files.remove(p)
     old = KEEP_DAYS * 86400
     for folder in (PULSE, SHEETS):   # beat pulses and sheet music (and score videos) of songs not played lately
@@ -1116,11 +1137,11 @@ def prune_cache():
                     p.unlink(missing_ok=True)
             except OSError:
                 pass
-    total, limit = sum(p.stat().st_size for p in files), CACHE_GB * 1024 ** 3
-    for p in sorted(files, key=lambda p: p.stat().st_mtime):
+    total, limit = sum(stats[p].st_size for p in files), CACHE_GB * 1024 ** 3
+    for p in sorted(files, key=lambda p: stats[p].st_mtime):
         if total <= limit:
             break
-        total -= p.stat().st_size
+        total -= stats[p].st_size
         p.unlink(missing_ok=True)
 
 
@@ -1434,6 +1455,19 @@ def fetch_head(vid, fmt):
     HEADS[key] = hit
     log(f"got the start of {vid} in {time.time() - t0:.1f}s")
     return hit
+
+
+search_ready: set = set()
+search_pool = ThreadPoolExecutor(max_workers=3)
+
+
+def _ready_now(vid, fmt):
+    try:
+        download(vid, fmt)
+    except Exception as e:
+        log(f"{vid}: couldn't get it ready after the search: {str(e)[:150]}")
+    finally:
+        search_ready.discard((vid, fmt))
 
 
 @app.post("/api/note")
