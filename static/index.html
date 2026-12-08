@@ -1423,7 +1423,7 @@ async function getPulse(id) {
   pulses.set(id, 'wait');
   for (let i = 0; i < 20 && queue[qi]?.id === id; i++) {
     try {
-      const r = await api('/api/pulse/' + id + '?v=4');
+      const r = await api('/api/pulse/' + id + '?v=4&f=' + fmt);
       if (r.status === 200) { const d = await r.json(); pulses.set(id, d.e?.length ? d : null); hp = 0; lastIdx = -1; return pulseWake(); }
     } catch {}
     await new Promise(r => setTimeout(r, 4000));

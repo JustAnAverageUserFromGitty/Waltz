@@ -1166,7 +1166,8 @@ def _ydl_get(url, headers):
 def yt_open(url, headers, start, end=None):
     """Asks YouTube for the first piece from `start` (to `end` at most): the response, or None."""
     stop = start + YT_PIECE - 1 if end is None else min(end, start + YT_PIECE - 1)
-    h = {**headers, "Range": f"bytes={start}-{stop}"}
+    # (no compression, as yt-dlp asks when it downloads a song: YouTube refused some of Waltz's asks)
+    h = {**headers, "Accept-Encoding": "identity", "Range": f"bytes={start}-{stop}"}
     r = None
     if url not in DIRECT_REFUSED:
         r = http.get(url, headers=h, stream=True, timeout=15)
@@ -1798,7 +1799,10 @@ def rs_worker():
         if needs_lookup(vid, fmt) and not cached(vid, FORMATS[fmt][1]):
             pace_background()
         try:
-            fetch_head(vid, fmt)
+            if fmt == "aac":
+                resolve(vid, fmt)      # an iPhone gets AAC songs whole, never from a saved start
+            else:
+                fetch_head(vid, fmt)
         except Exception:
             pass
         finally:
@@ -2097,7 +2101,10 @@ def pulse(vid):
         return r
     src = cached(vid, "webm") or cached(vid, "m4a")
     if not src:
-        keep_copy(vid, "opus")          # the PC needs the whole song first
+        # the PC needs the whole song first: in the format the phone plays, so it's the same download
+        # (it used to always get an Opus copy, a second lookup and download for an iPhone's AAC songs)
+        f = request.args.get("f", "opus")
+        keep_copy(vid, f if f in FORMATS else "opus")
     else:
         if vid not in pulse_jobs:
             pulse_jobs.add(vid)
