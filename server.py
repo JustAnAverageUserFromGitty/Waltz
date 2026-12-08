@@ -1366,16 +1366,83 @@ def resolve(vid, fmt):
         return hit
 
 
+# ---- iPhone-friendly AAC files ----
+# YouTube's AAC audio comes as a "fragmented" MP4: dozens of small pieces, with nothing at the start
+# saying how long the song is. An iPhone then reads the whole file before it plays a note (21 s for a
+# song, over a slow link). Re-packed as a normal MP4 with its index at the front ("faststart"), the
+# phone knows everything from the first few KB. Re-packing only moves bytes around (no quality loss)
+# and takes well under a second.
+def is_fragmented(path):
+    try:
+        with open(path, "rb") as f:
+            return b"moof" in f.read(4 * 1024 * 1024)
+    except OSError:
+        return False
+
+
+def make_faststart(src, dst):
+    """Copies the AAC audio of `src` into a normal MP4 (index first) at `dst`."""
+    import av
+    with av.open(str(src)) as i, av.open(str(dst), "w", format="mp4", options={"movflags": "+faststart"}) as o:
+        a = i.streams.audio[0]
+        out = o.add_stream_from_template(a)
+        for pkt in i.demux(a):
+            if pkt.dts is None:
+                continue
+            pkt.stream = out
+            o.mux(pkt)
+
+
+def fix_m4a(src, final):
+    """Puts the song at `final`, re-packed first if it's a fragmented MP4."""
+    src, final = Path(src), Path(final)
+    if final.suffix == ".m4a" and is_fragmented(src):
+        t0 = time.time()
+        packed = final.with_name(final.name + ".fix")
+        try:
+            make_faststart(src, packed)
+            os.replace(packed, final)
+            if src != final:
+                src.unlink(missing_ok=True)
+            log(f"{final.stem}: re-packed for the iPhone in {time.time() - t0:.1f}s")
+            return
+        except Exception as e:
+            packed.unlink(missing_ok=True)
+            log(f"{final.stem}: couldn't re-pack it ({str(e)[:150]})")
+    if src != final:
+        os.replace(src, final)
+
+
+_checked_m4a: dict = {}
+
+
+def fix_cached_m4a(p):
+    """Songs saved before this fix: re-pack them the first time they're played."""
+    try:
+        m = p.stat().st_mtime
+    except OSError:
+        return
+    if _checked_m4a.get(p) == m:
+        return
+    with lock_for("fix" + p.name):
+        if _checked_m4a.get(p) != p.stat().st_mtime and is_fragmented(p):
+            try:
+                fix_m4a(p, p)
+            except OSError:
+                pass                 # in use: next time
+        _checked_m4a[p] = p.stat().st_mtime
+
+
 def _download_ytdlp(vid, fmt):
     """The old, always-works way: let yt-dlp do everything."""
     fmt_str, ext, _ = FORMATS[fmt]
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": fmt_str,
-            "outtmpl": str(CACHE / f"{vid}.%(ext)s")}
+            "outtmpl": str(CACHE / f"{vid}.dl.%(ext)s")}
     with yt_dlp.YoutubeDL(opts) as y:
         info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
-    got = CACHE / f"{vid}.{info.get('ext', ext)}"
-    if got.exists() and got.suffix != "." + ext:
-        got.rename(CACHE / f"{vid}.{ext}")
+    got = CACHE / f"{vid}.dl.{info.get('ext', ext)}"
+    if got.exists():
+        fix_m4a(got, CACHE / f"{vid}.{ext}")
 
 
 def download(vid, fmt):
@@ -1400,7 +1467,7 @@ def download(vid, fmt):
             size = tmp.stat().st_size
             if size < 10000 or (want and size != want):     # cut off partway: never keep half a song
                 raise RuntimeError("incomplete file")
-            os.replace(tmp, CACHE / f"{vid}.{ext}")
+            fix_m4a(tmp, CACHE / f"{vid}.{ext}")
         except Exception as e:
             log(f"{vid}: fast download failed ({e}), using yt-dlp")
             tmp.unlink(missing_ok=True)
@@ -1500,7 +1567,8 @@ def prefetch():
     if body.get("now") and ids and fmt in FORMATS and ID_RE.match(ids[0]):
         # a finger just touched this song: find its link right away, ahead of the queue
         foreground()
-        threading.Thread(target=lambda: _quiet(fetch_head, ids[0], fmt), daemon=True).start()
+        job = (lambda: _quiet(download, ids[0], fmt)) if fmt == "aac" else (lambda: _quiet(fetch_head, ids[0], fmt))
+        threading.Thread(target=job, daemon=True).start()
         return jsonify(ok=True)
     if body.get("links"):
         queue_resolve(ids, fmt)
@@ -1569,6 +1637,15 @@ def _audio(vid):
         except Exception as e:
             log(f"{vid}: couldn't download it either: {e}")
             return jsonify(error=str(e)[:300]), 502
+    if not p and fmt == "aac":
+        # (an iPhone would read a passed-through AAC file to the end before playing: getting it
+        # whole and re-packed first is much quicker. YouTube hands over a song in about a second.)
+        request.environ["waltz.how"] = "downloaded and re-packed first"
+        try:
+            p = download(vid, fmt)
+        except Exception as e:
+            log(f"{vid}: couldn't get it at all: {str(e)[:300]}")
+            return jsonify(error=str(e)[:300]), 502
     if not p:
         head = HEADS.get((vid, fmt))
         if head and time.time() - head[2] < RESOLVE_TTL:
@@ -1594,6 +1671,8 @@ def _audio(vid):
     if not p:
         log(f"{vid}: couldn't get it at all (no file)")
         abort(502)
+    if p.suffix == ".m4a":
+        fix_cached_m4a(p)
     os.utime(p)
     if request.environ["waltz.how"] == "?":
         request.environ["waltz.how"] = "from the PC's saved copy"
