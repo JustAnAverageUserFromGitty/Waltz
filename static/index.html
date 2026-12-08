@@ -844,6 +844,7 @@ function render() {
       <div class="set"><button class="item" data-pclog><span>PC log<br><span class="muted" style="font-size:12px">What your PC has been doing, like why a song didn't play. Copy it to send to whoever helps you</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-backups><span>Library backups<br><span class="muted" style="font-size:12px">Your PC saves your liked songs and playlists every day they change. Bring back a playlist, or everything, from any of the last 30 days</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-tidy><span>Clean up the PC<br><span class="muted" style="font-size:12px">Removes what Waltz no longer needs from the PC: old folders, old logs, pictures and songs past their limits. (Waltz also does this every 6 hours.)</span></span><span class="muted">🧹</span></button></div>
+      <div class="set"><button class="item" data-discord><span>Show on Discord<br><span class="muted" style="font-size:12px">Your Discord profile shows the song you're playing (“Listening to…”), while Discord is open on your PC</span></span><i class="switch ${discordOn() ? 'on' : ''}"></i></button></div>
       <div class="set"><button class="item" data-screenoff><span>Turn off the PC screen<br><span class="muted" style="font-size:12px">For bedtime: the monitors go dark and Waltz keeps running. Move the mouse to turn them back on.</span></span><span class="muted">☾</span></button></div>
       <div class="set"><div class="item"><span>Audio quality</span><span class="muted">High · ${fmt === 'opus' ? 'Opus' : 'AAC'}</span></div>
         <button class="item" data-update><span>Version · tap to update<br><span class="muted" style="font-size:12px" id="vernotes"></span></span><span class="muted" id="vername" style="white-space:nowrap;margin-left:12px">…</span></button></div>`;
@@ -1010,6 +1011,7 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-pickme]')) return pickForMe();
   if (t.closest('[data-screenoff]')) return pcScreenOff();
   if (t.closest('[data-tidy]')) return pcTidy();
+  if (t.closest('[data-discord]')) { localStorage.setItem('discord', discordOn() ? '0' : '1'); tellDiscord(true); toast(discordOn() ? 'Discord shows what you play (while it is open on your PC)' : 'Discord no longer shows what you play'); return render(); }
   if (t.closest('[data-smart]')) { localStorage.setItem('smart', smartOn() ? '0' : '1'); smartDownloads(); return render(); }
   if (t.closest('[data-retry]')) { toast('Checking…'); return checkPC().then(d => d ? (d.authed ? 0 : showLogin()) : toast(navigator.onLine ? "Still can't reach your PC" : "You're offline")); }
   const th = t.closest('[data-theme]');
@@ -1452,6 +1454,23 @@ function checkSleep() {
   if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; holdOff(); audio.pause(); toast('Sleep timer: paused'); }
   showSleep();
 }
+/* Discord: the PC shows the song on your Discord profile. The phone tells it what's playing,
+   and when it's paused or moved along. */
+const discordOn = () => localStorage.getItem('discord') !== '0';
+let discordLast = '';
+function tellDiscord(force) {
+  const t = queue[qi];
+  if (!canStream() || silent()) return;
+  const off = !discordOn() || !t;
+  const body = off ? { id: '' } : {
+    id: t.id, title: t.title, artist: t.artist, album: t.album || '', duration: audio.duration && isFinite(audio.duration) ? audio.duration : t.duration || 0,
+    position: audio.currentTime || 0, paused: audio.paused || loading, art: /^https:/.test(t.art || '') ? t.art : '' };
+  const key = off ? 'off' : `${t.id}|${body.paused}|${Math.round(body.position - performance.now() / 1000)}`;
+  if (!force && key === discordLast) return;
+  discordLast = key;
+  fetch('/api/nowplaying', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+}
+for (const ev of ['playing', 'pause', 'seeked', 'ended']) audio.addEventListener(ev, () => setTimeout(tellDiscord, 300));
 async function pcTidy() {
   if (!canStream()) return toast("Can't reach your PC");
   toast('Cleaning up the PC…');

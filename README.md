@@ -133,6 +133,11 @@ installed on the PC.
 To refresh the Mutopia catalogue: `python tools/mutopia_index.py path/to/MutopiaProject` (a checkout
 of github.com/MutopiaProject/MutopiaProject).
 
+## Discord
+
+While Discord is open on the PC, your Discord profile shows what you play on Waltz ("Listening to…", with the
+cover and time left). It goes away when you pause. Turn it off in Settings → Show on Discord.
+
 ## Updates happen by themselves
 Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
 - **The PC** checks every 2 minutes. When there's a new version it copies in the changed files and restarts, waiting until nobody has played music for 3 minutes. Your `data` folder and password are never touched. Each update is listed in the log (Waltz Control → 3).

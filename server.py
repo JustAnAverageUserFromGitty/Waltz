@@ -1805,6 +1805,140 @@ def started():
     return jsonify(ok=True)
 
 
+# ======================= Discord: "Listening to Waltz" =======================
+# The phone says what's playing; the PC tells the Discord app running on it (Rich Presence, over
+# Discord's local connection), so your Discord profile shows the song, its cover and time left.
+# Only while Discord is open on this PC. To turn it off: set WALTZ_DISCORD=0 in service\env.bat.
+DISCORD_APP = os.environ.get("WALTZ_DISCORD_APP", "1580005497984122892")    # the "Waltz" app on Discord
+NOW_PLAYING: dict = {"at": 0.0}
+_np_changed = threading.Event()
+
+
+class DiscordIPC:
+    """The Discord app's local connection: a named pipe on Windows, a socket elsewhere."""
+
+    def __init__(self):
+        self.f = None
+
+    def connect(self):
+        import json as _j, struct
+        for i in range(10):
+            try:
+                if sys.platform == "win32":
+                    f = open(rf"\\?\pipe\discord-ipc-{i}", "r+b", buffering=0)
+                else:
+                    import socket
+                    base = os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("TMPDIR") or "/tmp"
+                    so = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    so.connect(os.path.join(base, f"discord-ipc-{i}"))
+                    f = so.makefile("rwb", buffering=0)
+            except OSError:
+                continue
+            self.f = f
+            self.send(0, {"v": 1, "client_id": DISCORD_APP})
+            op, data = self.recv()
+            if data.get("evt") == "READY":
+                return True
+            self.close()
+            return False
+        return False
+
+    def send(self, op, payload):
+        import json as _j, struct
+        body = _j.dumps(payload).encode()
+        self.f.write(struct.pack("<II", op, len(body)) + body)
+        try:
+            self.f.flush()
+        except Exception:
+            pass
+
+    def recv(self):
+        import json as _j, struct
+        head = self.f.read(8)
+        if len(head) < 8:
+            raise OSError("Discord closed the connection")
+        op, n = struct.unpack("<II", head)
+        return op, _j.loads(self.f.read(n) or b"{}")
+
+    def set_activity(self, activity):
+        import uuid
+        self.send(1, {"cmd": "SET_ACTIVITY", "args": {"pid": os.getpid(), "activity": activity}, "nonce": str(uuid.uuid4())})
+        op, data = self.recv()
+        if data.get("evt") == "ERROR":
+            if activity and "status_display_type" in activity:     # (an older Discord app: without it)
+                return self.set_activity({k: v for k, v in activity.items() if k != "status_display_type"})
+            raise RuntimeError(str(data.get("data"))[:200])
+
+    def close(self):
+        try:
+            self.f and self.f.close()
+        except Exception:
+            pass
+        self.f = None
+
+
+def _activity():
+    """What Discord should show now, or None (nothing playing)."""
+    n = dict(NOW_PLAYING)
+    if not n.get("id") or n.get("paused") or not n.get("title"):
+        return None
+    dur, pos = n.get("duration") or 0, n.get("position") or 0
+    now = time.time()
+    start = n["at"] - pos
+    if dur and now > start + dur + 30:       # the phone went quiet after the song ended
+        return None
+    a = {"type": 2, "status_display_type": 2,          # "Listening to <song>"
+         "details": n["title"][:128], "state": (n.get("artist") or "")[:128] or None,
+         "assets": {"large_image": n.get("art") or "waltz", "large_text": (n.get("album") or n["title"])[:128]},
+         "timestamps": {"start": int(start * 1000)}}
+    if dur:
+        a["timestamps"]["end"] = int((start + dur) * 1000)
+    return {k: v for k, v in a.items() if v is not None}
+
+
+def discord_keeper():
+    ipc, shown, told = DiscordIPC(), "none", False
+    while True:
+        _np_changed.wait(timeout=30)
+        _np_changed.clear()
+        want = _activity()
+        key = repr(want and {k: v for k, v in want.items() if k != "timestamps"}) + repr(want and want["timestamps"].get("start", 0) // 3000)
+        if key == shown and ipc.f:
+            continue
+        try:
+            if not ipc.f and not ipc.connect():
+                if not want:
+                    shown = key
+                time.sleep(30)                     # Discord isn't open on this PC: look again later
+                _np_changed.set()
+                continue
+            if not told:
+                told = True
+                log("Discord: connected, your profile shows what you play on Waltz")
+            ipc.set_activity(want)
+            shown = key
+        except Exception as e:
+            log(f"Discord: couldn't update the status ({str(e)[:150]}); trying again in a minute")
+            ipc.close()
+            told = False
+            time.sleep(60)
+            _np_changed.set()
+
+
+@app.post("/api/nowplaying")
+def now_playing():
+    """The phone: this song is playing (or paused) at this position."""
+    b = request.get_json(silent=True) or {}
+    art = str(b.get("art") or "")
+    NOW_PLAYING.update(id=str(b.get("id") or "")[:20], title=str(b.get("title") or "")[:200],
+                       artist=str(b.get("artist") or "")[:200], album=str(b.get("album") or "")[:200],
+                       art=art if art.startswith("https://") and len(art) < 500 else "",
+                       duration=float(b.get("duration") or 0), position=float(b.get("position") or 0),
+                       paused=bool(b.get("paused")), at=time.time())
+    _np_changed.set()
+    return jsonify(ok=True)
+
+
 AGE_RE = re.compile(r"confirm your age|confirmed as adults|age[- ]restricted|inappropriate for some users", re.I)
 STAND_IN: dict = {}       # age-restricted video -> another upload of the same song (or None: none found)
 
@@ -3423,6 +3557,8 @@ if __name__ == "__main__":
     if os.environ.get("WALTZ_NO_POT") != "1":
         threading.Thread(target=pot_keeper, daemon=True).start()
     threading.Thread(target=tidy_keeper, daemon=True).start()
+    if os.environ.get("WALTZ_DISCORD") != "0" and DISCORD_APP:
+        threading.Thread(target=discord_keeper, daemon=True).start()
     if os.environ.get("TUNES_SERVICE") == "1":
         threading.Thread(target=nightly_restart, daemon=True).start()
         threading.Thread(target=auto_update, daemon=True).start()
