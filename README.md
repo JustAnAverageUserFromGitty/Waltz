@@ -139,6 +139,11 @@ Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
 ## Good to know
 - **To add new songs, the PC must be on.** It won't fall asleep while Waltz runs. Downloaded songs work even with the PC off.
 - **If songs stop playing:** open **Waltz Control** and press **1** (restart and update).
+- **YouTube's bot checks:** YouTube sometimes asks Waltz to "confirm you're not a bot". Waltz sets up a free
+  helper for this by itself (bgutil, in `data\pot`): it makes the same "proof of origin" (PO token) YouTube's own
+  apps send, so YouTube trusts the PC. It needs no account and runs only on the PC (port 4416, not reachable
+  from outside). Its progress shows in the PC log (lines starting "PO tokens:"). To turn it off, add
+  `set WALTZ_NO_POT=1` to `service\env.bat`.
 - **Forgot your password?** It's in `PASSWORD.txt`, or open **Waltz Control**. **Want a new one?** Run `reset_password.bat`. All devices get logged out.
 - **Turn off background mode:** right-click `service\uninstall.ps1` → **Run with PowerShell**. (Running `start.bat` again turns it back on.)
 - **MP3 copies for other apps:** run `export_mp3.bat`. It needs ffmpeg once: `winget install Gyan.FFmpeg`.

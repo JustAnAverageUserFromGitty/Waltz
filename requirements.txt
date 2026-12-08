@@ -7,3 +7,4 @@ shazamio
 numpy
 av
 pymupdf
+bgutil-ytdlp-pot-provider

@@ -1230,7 +1230,7 @@ _ydl_lock = threading.Lock()
 def _new_ydl(fmt, fast):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0],
             "socket_timeout": 20}           # a stuck connection to YouTube gives an error, instead of waiting forever
-    if fast:
+    if fast is True:
         # The quick way: ask as YouTube's Apple Vision Pro app only. That app's links need no
         # player code (no puzzle for Deno to solve) and no PO token, so with the web page, the
         # player code and the extra lookups skipped, finding a song is a single request to
@@ -1239,11 +1239,14 @@ def _new_ydl(fmt, fast):
         opts["extractor_args"] = {"youtube": {"player_client": ["visionos"],
                                               "player_skip": ["webpage", "js", "initial_data"],
                                               "skip": ["hls", "dash", "translated_subs"]}}
+    elif fast == "po":
+        opts["extractor_args"] = {"youtube": {"player_client": PO_CLIENTS}}
     return yt_dlp.YoutubeDL(opts)
 
 
 def ydl_info(fmt, fast, url):
     """yt-dlp's details for a link, from a warm yt-dlp if one is free."""
+    fast = fast or ("po" if POT_UP[0] else False)      # the full way also asks as the apps that use PO tokens
     key = (fmt, fast)
     with _ydl_lock:
         free = _ydl_free.setdefault(key, [])
@@ -1366,6 +1369,143 @@ def resolve(vid, fmt):
         return hit
 
 
+# ---- PO tokens ----
+# YouTube's own apps prove they're genuine with a "PO token" (proof of origin), made by a security
+# check that runs in the app. Without one, YouTube bot-checks Waltz ("Sign in to confirm you're not a
+# bot") and refuses some audio links (403). The free bgutil helper runs that same check on this PC and
+# hands yt-dlp real tokens: its yt-dlp plugin (bgutil-ytdlp-pot-provider, in requirements.txt) asks a
+# small helper program at 127.0.0.1:4416. Waltz sets the helper up by itself, with the Deno that
+# yt-dlp already uses, and starts it. If anything here fails, Waltz carries on as before.
+POT_DIR = DATA / "pot"
+POT_PORT = 4416
+POT_UP = [False]
+PO_CLIENTS = ["default", "mweb"]          # yt-dlp's usual apps, plus the mobile site, which uses PO tokens
+POT_ZIP = "https://codeload.github.com/Brainicism/bgutil-ytdlp-pot-provider/zip/refs/tags/{v}"
+
+
+def find_deno():
+    import glob
+    import shutil
+    home, local = os.path.expanduser("~"), os.environ.get("LOCALAPPDATA", "")
+    for c in (os.environ.get("WALTZ_DENO"), shutil.which("deno"),
+              os.path.join(home, ".deno", "bin", "deno.exe"), os.path.join(home, ".deno", "bin", "deno"),
+              os.path.join(local, "Microsoft", "WinGet", "Links", "deno.exe"),
+              *sorted(glob.glob(os.path.join(local, "Microsoft", "WinGet", "Packages", "DenoLand.Deno*", "deno.exe")))):
+        if c and os.path.isfile(c):
+            return c
+    return None
+
+
+def pot_ping():
+    try:
+        return requests.get(f"http://127.0.0.1:{POT_PORT}/ping", timeout=2).json().get("version")
+    except Exception:
+        return None
+
+
+def pot_setup(version, deno):
+    """Downloads the helper (once per version) and installs what it needs. Returns its server folder."""
+    import io
+    import shutil
+    import subprocess
+    import zipfile
+    home = POT_DIR / version
+    server = home / "server"
+    if (home / "ready").exists():
+        return server
+    log(f"PO tokens: setting up the helper {version} (once, about a minute)")
+    shutil.rmtree(home, ignore_errors=True)
+    home.mkdir(parents=True, exist_ok=True)
+    r = requests.get(POT_ZIP.format(v=version), timeout=60)
+    r.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        for info in z.infolist():
+            rel = info.filename.split("/", 1)[1] if "/" in info.filename else ""
+            if not rel or info.is_dir() or ".." in rel.split("/"):
+                continue
+            dest = home.joinpath(*rel.split("/"))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(z.read(info))
+    flags = 0x08000000 if sys.platform == "win32" else 0      # no console window
+    r = subprocess.run([deno, "install", "--allow-scripts=npm:canvas", "--frozen"], cwd=server,
+                       capture_output=True, text=True, timeout=900, creationflags=flags)
+    if r.returncode != 0 or not (server / "node_modules").exists():
+        raise RuntimeError("deno install failed: " + (r.stderr or r.stdout or "")[-400:].replace("\n", " "))
+    (home / "ready").write_text("ok")
+    return server
+
+
+def pot_start(server, deno, version):
+    import subprocess
+    flags = (0x08000000 | 0x00000200) if sys.platform == "win32" else 0      # no window, own process group
+    out = open(POT_DIR / "helper.log", "ab")
+    p = subprocess.Popen([deno, "run", "--allow-env", "--allow-net", "--allow-ffi=.", "--allow-read=.",
+                          "../src/main.ts", "-p", str(POT_PORT)], cwd=server / "node_modules",
+                         stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
+    (POT_DIR / "pid.txt").write_text(str(p.pid))
+    for _ in range(60):
+        time.sleep(1)
+        if pot_ping() == version:
+            return True
+        if p.poll() is not None:
+            break
+    tail = (POT_DIR / "helper.log").read_bytes()[-400:].decode("utf-8", "replace").replace("\n", " ")
+    raise RuntimeError(f"the helper didn't start: {tail}")
+
+
+def pot_stop_old():
+    """A helper left running by an earlier Waltz (another version): stop it."""
+    import subprocess
+    try:
+        pid = int((POT_DIR / "pid.txt").read_text())
+    except (OSError, ValueError):
+        return
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=0x08000000)
+    else:
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
+    time.sleep(2)
+
+
+def pot_keeper():
+    """Sets up the PO token helper and keeps it running (checks every minute)."""
+    try:
+        from importlib.metadata import version as pkg_version
+        version = pkg_version("bgutil-ytdlp-pot-provider")
+    except Exception:
+        log("PO tokens: the yt-dlp plugin isn't installed yet (it will be after the next restart)")
+        return
+    deno = find_deno()
+    if not deno:
+        log("PO tokens: Deno wasn't found, so there's no helper (run start.bat once to install Deno)")
+        return
+    POT_DIR.mkdir(parents=True, exist_ok=True)
+    fails = 0
+    while fails < 5:
+        try:
+            running = pot_ping()
+            if running != version:
+                if running:
+                    pot_stop_old()
+                server = pot_setup(version, deno)
+                pot_start(server, deno, version)
+                log(f"PO tokens: the helper is running ({version})")
+            elif not POT_UP[0]:
+                log(f"PO tokens: the helper is running ({version})")
+            POT_UP[0] = True
+            fails = 0
+            time.sleep(60)
+        except Exception as e:
+            POT_UP[0] = False
+            fails += 1
+            log(f"PO tokens: {str(e)[:400]}" + (" - trying again in 5 minutes" if fails < 5 else " - giving up until Waltz restarts"))
+            time.sleep(300)
+    POT_UP[0] = False
+
+
 # ---- iPhone-friendly AAC files ----
 # YouTube's AAC audio comes as a "fragmented" MP4: dozens of small pieces, with nothing at the start
 # saying how long the song is. An iPhone then reads the whole file before it plays a note (21 s for a
@@ -1438,6 +1578,8 @@ def _download_ytdlp(vid, fmt):
     fmt_str, ext, _ = FORMATS[fmt]
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": fmt_str,
             "outtmpl": str(CACHE / f"{vid}.dl.%(ext)s")}
+    if POT_UP[0]:
+        opts["extractor_args"] = {"youtube": {"player_client": PO_CLIENTS}}
     with yt_dlp.YoutubeDL(opts) as y:
         info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
     got = CACHE / f"{vid}.dl.{info.get('ext', ext)}"
@@ -2389,6 +2531,8 @@ if __name__ == "__main__":
         print("  (It's also saved in PASSWORD.txt in this folder.)\n")
     TOKEN = hmac.new(bytes.fromhex(CFG["secret"]), b"tunes-login", "sha256").hexdigest()
     keep_awake()
+    if os.environ.get("WALTZ_NO_POT") != "1":
+        threading.Thread(target=pot_keeper, daemon=True).start()
     if os.environ.get("TUNES_SERVICE") == "1":
         threading.Thread(target=nightly_restart, daemon=True).start()
         threading.Thread(target=auto_update, daemon=True).start()
