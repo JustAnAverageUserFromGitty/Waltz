@@ -522,8 +522,9 @@ def search_videos(q, limit=20):
     out = []
     # (20: YouTube sends 20 results at a time, so asking for more means a second, slower round trip)
     for r in yt.search(q, filter="videos", limit=limit):
-        if not r.get("videoId") or r.get("videoType") == "MUSIC_VIDEO_TYPE_ATV":
-            continue
+        if not r.get("videoId"):
+            continue                       # (the plain audio "song" uploads stay: if the song search left
+                                           # a song out, e.g. an age-restricted one, it still shows up here)
         t = norm(r)
         channel = re.sub(r"\s*(- Topic|VEVO)$", "", t["artist"] or "").strip()
         raw = t["title"]
@@ -551,7 +552,7 @@ def search_videos(q, limit=20):
                     via = channel
         tags = (["Lyric video"] if lyric else ["Audio"] if kind == "audio" else []) + ([f"via {via}"] if via else [])
         # official: certainly the artist's own (an official music video, their "- Topic" or VEVO channel)
-        official = r.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" or bool(re.search(r"(- Topic|VEVO)$", t["artist"] or ""))
+        official = r.get("videoType") in ("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_ATV") or bool(re.search(r"(- Topic|VEVO)$", t["artist"] or ""))
         # own: posted by the channel under its own name, no "Artist - Song" in the title and not someone
         # else's version. (Could be a YouTuber's song, or just any video: search() decides.)
         own = not via and not lyric and artist == channel \
@@ -586,7 +587,7 @@ def fits_search(results, q):
     return False
 
 
-NOT_MUSIC = re.compile(r"\b(animatic|vent|how i|how to|reaction|reacts?|explained|tiktok|shorts?|vlog|podcast|interview|"
+NOT_MUSIC = re.compile(r"\b(animatic|vent|how i|how to|reaction|react(s|ing)?|explained|tiktok|shorts?|vlog|podcast|interview|"
                        r"tutorial|lesson|review|meme|episode|ep\.?\s?\d+|full movie|trailer|gameplay|speedrun|"
                        r"documentary|stand-?up|comedy|skit|prank|story ?time|ted ?x?|talk|advice|tips|therapy)\b|#", re.I)
 
@@ -686,7 +687,7 @@ def search():
         return jsonify(error=err), 502
     have = {t["id"] for t in out}
     names = {(simple(t["title"]), simple(t["artist"].split(",")[0])) for t in out}
-    cores = {core(t["title"]) for t in out}
+    cores = {(core(t["title"]), simple(t["artist"].split(",")[0])) for t in out}   # (the same artist's song)
     extra = []
     for t in more:
         if t["id"] in have:
@@ -694,17 +695,25 @@ def search():
         # A music video of a song that's already listed is left out: the song itself is the
         # clean version (videos often have intros, skits or sound effects). Other people's
         # versions, like lyric videos and covers, stay.
-        if t["kind"] == "video" and core(t["title"]) in cores:
+        if t["kind"] == "video" and (core(t["title"]), simple(t["artist"])) in cores:
             continue
         if not t["via"] and (simple(t["title"]), simple(t["artist"])) in names:
             continue
         have.add(t["id"]); extra.append(t)
+        if t["official"] and t["kind"] != "video":   # (the artist's own audio upload: their music video goes)
+            cores.add((core(t["title"]), simple(t["artist"])))
     for t in extra:
         fix_order(t, out)
     extra.sort(key=lambda t: (upload_rank(t, out, q), {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]], -t["views"]))
     use_covers(extra, out)
     took["covers"] = time.time() - t_start
-    out += extra
+    if is_cl:
+        out += extra
+    else:
+        # One list, the most played / viewed first: songs and uploads together. Only results that miss
+        # some of the words you typed, or don't look like music (talks, reactions, shorts), go lower.
+        ranks = {t["id"]: upload_rank(t, out, q) for t in extra}
+        out = sorted(out + extra, key=lambda t: (ranks.get(t["id"], 0) >= 3, -fit_words(t, q), -t["views"]))
     if scored:
         try:
             sv = scored.result(timeout=12)
@@ -748,10 +757,11 @@ def search():
     for t in out:
         if t.get("channel"):
             t["chan"] = t.get("uploader") or ""      # the channel's name (the phone: was a channel searched for?)
-        for k in ("raw", "uploader", "official", "own", "views"):
+        for k in ("raw", "uploader", "official", "own"):
             t.pop(k, None)
     parts = ", ".join(f"{k} at {v:.1f}s" for k, v in took.items())
-    log(f"search took {time.time() - t_start:.1f}s ({len(out)} results{', classical' if is_cl else ''}; {parts})")
+    log(f"search took {time.time() - t_start:.1f}s ({len(out)} results{', classical' if is_cl else ''}; {parts}); top: "
+        + "; ".join(f"{t['title']} by {t['artist']} ({t['views']:,})" for t in out[:3]))
     f = request.args.get("f", "opus")
     # Get the likeliest picks ready ahead of time. Few of them: a burst of lookups after every
     # search looks like a bot to YouTube, which then bot-checks and refuses the PC.
