@@ -1279,6 +1279,24 @@ class _PotLog:
 _lookups = threading.Semaphore(3)
 
 
+# A spare YouTube account (optional): with its cookies in data/youtube_cookies.txt, yt-dlp asks
+# YouTube signed in, and YouTube stops treating the PC as a bot. Never use your main account:
+# YouTube can restrict an account used this way. (The quick way can't sign in, so it never uses it.)
+COOKIES = DATA / "youtube_cookies.txt"
+_cookie_note = [None]
+
+
+def with_cookies(opts):
+    have = COOKIES.is_file() and COOKIES.stat().st_size > 100
+    if have != _cookie_note[0]:
+        _cookie_note[0] = have
+        log("YouTube account: signed in with data\\youtube_cookies.txt" if have else
+            "YouTube account: none (optional: see 'YouTube's bot checks' in the README)")
+    if have:
+        opts["cookiefile"] = str(COOKIES)
+    return opts
+
+
 def _new_ydl(fmt, fast):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0],
             "socket_timeout": 20}           # a stuck connection to YouTube gives an error, instead of waiting forever
@@ -1297,6 +1315,8 @@ def _new_ydl(fmt, fast):
         opts["extractor_args"] = {"youtube": {"player_client": PO_FIRST}}
     elif fast == "po_all":
         opts["extractor_args"] = {"youtube": {"player_client": PO_CLIENTS}}
+    if fast is not True:
+        with_cookies(opts)
     return yt_dlp.YoutubeDL(opts)
 
 
@@ -1685,7 +1705,7 @@ def _download_ytdlp(vid, fmt):
         if clients:
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
         try:
-            with yt_dlp.YoutubeDL(opts) as y:
+            with yt_dlp.YoutubeDL(with_cookies(opts)) as y:
                 info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
             break
         except Exception:
@@ -2213,7 +2233,7 @@ def get_score_video(vid):
         folder.mkdir(parents=True)
         opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": SCORE_VIDEO,
                 "outtmpl": str(folder / "dl.%(ext)s")}
-        with yt_dlp.YoutubeDL(opts) as y:
+        with yt_dlp.YoutubeDL(with_cookies(opts)) as y:
             y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
         got = folder / "dl.mp4"
         if not got.exists() or got.stat().st_size < 10000:

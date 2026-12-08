@@ -144,6 +144,16 @@ Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
   apps send, so YouTube trusts the PC. It needs no account and runs only on the PC (port 4416, not reachable
   from outside). Its progress shows in the PC log (lines starting "PO tokens:"). To turn it off, add
   `set WALTZ_NO_POT=1` to `service\env.bat`.
+- **If YouTube still bot-checks the PC** (new songs slow, "not a bot" or "403" in the PC log), sign Waltz into a
+  **spare** YouTube account. Never your main one: YouTube can restrict an account used this way.
+  1. Make a new Google account. On the PC, open **Firefox** and install the add-on **Get cookies.txt LOCALLY**.
+  2. Open a **private window** (Ctrl+Shift+P). Allow the add-on there when Firefox asks: Add-ons → Get cookies.txt
+     LOCALLY → **Run in Private Windows: Allow**.
+  3. In the private window, go to youtube.com and sign in with the spare account. Then click the add-on's icon →
+     **Export** (it saves a file such as `youtube.com_cookies.txt`).
+  4. Close the private window right away (so YouTube doesn't change those cookies), and **don't sign out**.
+  5. Move the file into Waltz's `data` folder and rename it to **`youtube_cookies.txt`**. No restart needed.
+     The PC log says "YouTube account: signed in". To stop, delete the file.
 - **Forgot your password?** It's in `PASSWORD.txt`, or open **Waltz Control**. **Want a new one?** Run `reset_password.bat`. All devices get logged out.
 - **Turn off background mode:** right-click `service\uninstall.ps1` → **Run with PowerShell**. (Running `start.bat` again turns it back on.)
 - **MP3 copies for other apps:** run `export_mp3.bat`. It needs ffmpeg once: `winget install Gyan.FFmpeg`.
