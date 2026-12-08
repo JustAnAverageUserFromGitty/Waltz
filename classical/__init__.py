@@ -32,7 +32,7 @@ wagner weber widor ysaye carcassi burgmuller diabelli clementi
 """.split()
 FULL_NAMES = ["johann strauss", "richard strauss", "scott joplin", "stephen foster", "j.s. bach",
               "johann sebastian bach", "c.p.e. bach", "gustav holst", "john field", "erik satie"]
-CATALOGUE = re.compile(r"\b(bwv|kv|k|woo|hob|rv|d|s|l|sz|op|opus)\.?\s*(\d+)[a-z]?(?:\s*,?\s*(?:no|nr|n°|#)\.?\s*(\d+))?", re.I)
+CATALOGUE = re.compile(r"\b(bwv|kv|k|woo|hob|rv|d|s|l|sz|op|opus)\.?\s*(\d+)[a-z]?(?:\s*[,:]?\s*(?:no|nr|n°|#)\.?\s*(\d+))?", re.I)
 FORMS = re.compile(r"\b(sonata|sonatina|prelude|fugue|nocturne|etude|étude|mazurka|polonaise|ballade|impromptu|"
                    r"scherzo|concerto|symphony|rhapsody|gymnop|gnossienne|bagatelle|partita|invention|toccata|"
                    r"minuet|menuet|suite|variations|fantasia|fantaisie|rondo|allegro|adagio|andante|largo|"
@@ -87,10 +87,16 @@ def index():
 STOP = set("in of the a and for no op opus major minor sharp flat piano from movement mvt bwv kv k woo hob d s".split())
 
 
+ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10, "xi": 11, "xii": 12}
+
+
 def _numbers(s):
     """Catalogue numbers in a text: {("op", 27, 2), ("op", 27, None), ("bwv", 846, None)}."""
     out = set()
     s = re.sub(r"\b([OK])(\d)", r"\1 \2", s)                      # Mutopia folders: "O27", "K545"
+    # "Op. 3: II. Prelude": the second piece of Op. 3
+    s = re.sub(r"\b(op(?:us)?\.?\s*\d+)\s*:\s*(i{1,3}|iv|vi{0,3}|ix|x|xi{1,2})\.(?=\s)",
+               lambda m: f"{m.group(1)} No. {ROMAN[m.group(2).lower()]}", s, flags=re.I)
     for kind, num, no in CATALOGUE.findall(plain(s)):
         kind = {"opus": "op", "o": "op", "k": "kv"}.get(kind.lower(), kind.lower())
         out.add((kind, int(num), None))
@@ -211,6 +217,90 @@ def score_video(title, channel):
     if ch in SCORE_CHANNELS:
         return True
     return bool(SCORE_WORDS.search(title or "")) and not NOT_SCORE.search(title or "")
+
+
+# ---- searching for classical music ----
+# Short and misspelt names people type, and the full name to search for
+ALIASES = {"rach": "rachmaninoff", "rachmaninov": "rachmaninoff", "rachmaninof": "rachmaninoff", "rachmaninow": "rachmaninoff",
+           "tchaik": "tchaikovsky", "tchaikovski": "tchaikovsky", "tschaikowsky": "tchaikovsky", "chaikovsky": "tchaikovsky",
+           "shosty": "shostakovich", "debusy": "debussy", "debussey": "debussy", "beethovan": "beethoven", "beetoven": "beethoven",
+           "betoven": "beethoven", "bethoven": "beethoven", "mozzart": "mozart", "chopan": "chopin", "choppin": "chopin",
+           "vivaldy": "vivaldi", "shubert": "schubert", "shumann": "schumann", "mendelsohn": "mendelssohn", "sati": "satie",
+           "brahm": "brahms", "lizst": "liszt", "list": None, "dvorák": "dvorak", "faurè": "faure", "haendel": "handel"}
+FORM_WORDS = (r"prelude|etude|étude|nocturne|waltz|valse|mazurka|polonaise|impromptu|ballade|scherzo|sonata|sonatina|"
+              r"symphony|concerto|rhapsody|gymnop[eé]die|gnossienne|invention|fugue|partita|suite|variations|bagatelle|"
+              r"string quartet|quartet|trio|serenade|romance|hungarian dance|slavonic dance|song without words")
+FORM_NUMS = re.compile(rf"\b({FORM_WORDS})s?\s+(?:no\.?\s*)?(\d+)(?:\s*(?:,|/|-|no\.?|nr\.?|n\.?)?\s*(\d+))?\b(?!\s*(?:st|nd|rd|th)\b)", re.I)
+# well-known performers: their recordings come first when they fit equally well
+PERFORMERS = """rubinstein horowitz ashkenazy argerich zimerman pollini gould barenboim kissin trifonov yuja-wang lang-lang
+brendel kempff perahia schiff uchida seong-jin-cho olafsson grimaud richter gilels arrau larrocha thibaudet lugansky
+karajan bernstein berliner-philharmoniker wiener-philharmoniker kleiber abbado rattle dudamel muti perlman mutter
+hilary-hahn yo-yo-ma du-pre joshua-bell marriner pinnock gardiner hewitt grosvenor yunchan-lim lisiecki pires lupu
+rostropovich oistrakh heifetz solti haitink jansons nezet-seguin""".split()
+JUNK = re.compile(r"\b(relax\w*|sleep\w*|study\w*|lo-?fi|8[- ]?bit|ringtone|meditation|baby|babies|music box|hours?|loop|"
+                  r"remix|trap|cover|easy|tutorial|karaoke|spa|focus|chill|bgm|epic version|slowed|sped up|reverb)\b", re.I)
+
+
+def search_text(q):
+    """A classical search as YouTube Music understands it best: "rach prelude 3 2" ->
+    "rachmaninoff Prelude Op. 3 No. 2". Other searches come back as they are."""
+    words = q.split()
+    fixed = [ALIASES.get(plain(w).strip(".,"), w) or w for w in words]
+    out = " ".join(fixed)
+    if not is_classical(out):
+        return q
+    out = re.sub(r"\b(bwv|kv|k|woo|hob|rv|d)\.?\s*(\d+)", lambda m: ("K." if m.group(1).lower() in ("k", "kv") else m.group(1).upper()) + " " + m.group(2), out, flags=re.I)
+    out = re.sub(r"\bop(?:us)?\.?\s*(\d+)\s*,?\s*(?:no|nr|n)\.?\s*(\d+)", r"Op. \1 No. \2", out, flags=re.I)
+    out = re.sub(r"\bop(?:us)?\.?\s*(\d+)\b(?!\s*No\.)", r"Op. \1", out, flags=re.I)
+    if not re.search(r"\bop\.|\bno\.|\bbwv\b|\bk\.", out, re.I):        # "prelude 3 2" -> "Prelude Op. 3 No. 2"
+        out = FORM_NUMS.sub(lambda m: f"{m.group(1).title()} Op. {m.group(2)} No. {m.group(3)}" if m.group(3)
+                            else f"{m.group(1).title()} No. {m.group(2)}", out, count=1)
+    return out
+
+
+def rank(songs, q):
+    """Classical results in the order that fits the search best: the right composer and piece
+    (same opus and number), well-known performers, and no "relaxing music for sleep" compilations,
+    remixes or covers (unless that's what was asked for). Otherwise YouTube Music's own order."""
+    query = plain(q)
+    who = [w for w in set(re.findall(r"[a-z][a-z\-]+", query)) & set(COMPOSERS)]
+    nums = _numbers(q)
+    plain_no = re.findall(r"\bno\.?\s*(\d+)", query) if not nums else []
+    forms = set(re.findall(FORM_WORDS, query))
+    want_junk = bool(JUNK.search(query))
+
+    def points(item):
+        i, t = item
+        raw = f"{t.get('title')} {t.get('album')}"
+        text = plain(raw)
+        everything = " ".join(ALIASES.get(w, w) or w for w in plain(f"{t.get('title')} {t.get('artist')} {t.get('album')}").split())
+        pts = -0.05 * i
+        if who:
+            pts += 3 if any(re.search(rf"\b{re.escape(w)}\b", everything) for w in who) else -2
+        theirs = _numbers(raw)
+        for n in nums:
+            if n in theirs:
+                pts += 4 if n[2] is not None else 2
+            elif any(m[0] == n[0] and m[1] != n[1] for m in theirs):
+                pts -= 4                                              # another opus: another piece
+            elif n[2] is not None and any(m[0] == n[0] and m[1] == n[1] and m[2] not in (None, n[2]) for m in theirs):
+                pts -= 4                                              # same opus, another number
+        for no in plain_no:
+            got = re.findall(r"\bno\.?\s*(\d+)", text)
+            pts += 2 if no in got else -2 if got else 0
+        pts += sum(1 for f in forms if f in text)
+        if not want_junk and JUNK.search(everything):
+            pts -= 5
+        if re.search(r"\b(arr\.|arranged|transcri|for guitar|guitar version|for violin and|for cello and)", everything) \
+                and not re.search(r"\b(arr|arranged|transcri|guitar|violin|cello)", query):
+            pts -= 4                                                  # an arrangement, not the original
+        artist = plain(t.get("artist")).replace(" ", "-")
+        if any(p in artist for p in PERFORMERS):
+            pts += 2
+        if 0 < (t.get("duration") or 0) < 60:
+            pts -= 3
+        return pts
+    return [t for _, t in sorted(enumerate(songs), key=lambda it: -points(it))]
 
 
 def _get(url):

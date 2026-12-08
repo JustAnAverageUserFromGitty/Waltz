@@ -55,6 +55,29 @@ Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and
 - **Still slow?** `data\tunes.log` (Waltz Control → 3) shows how long each song took to find and start.
 - Audio is **Opus High** (~3 MB per song). If your iPhone can't play Opus, Waltz switches to AAC by itself.
 
+## Made for you
+
+Your Library has playlists that fill and update themselves from what you play and like:
+**On Repeat** (what you've played most this month, also on Home), **Most Played**, **Forgotten
+Favourites** (songs you loved but haven't played in two months) and **Recently Added**.
+
+## Library backups
+
+Every day your library changes, your PC first saves your liked songs and playlists as they were
+(in `data/backups/`). It keeps the last 30 days, then one a month for a year. In **Settings → Library
+backups**, pick a day to bring back one playlist, or to put all your liked songs and playlists back
+the way they were. Your history stays, and your library as it was just before is saved too, so a
+restore can be undone the same way.
+
+## Searching for classical music
+
+Classical searches are tidied up before they go to YouTube Music: short and misspelt names work
+("rach", "tchaik", "debusy"), and bare numbers become catalogue numbers ("rach prelude 3 2" searches
+for Rachmaninoff Prelude Op. 3 No. 2, "bach bwv846" for BWV 846). The results are then ordered by
+how well they fit: the right composer, opus and number first, well-known performers before others,
+and arrangements, covers, remixes and "relaxing music for sleep" compilations last (unless you search
+for those).
+
 ## What's this song?
 On the Search page, tap **Listen** and hold your phone near music that's playing. In about 5 to 10 seconds Waltz tells you what it is, and you can play it, add it to a playlist or download it. The sound only goes to your PC, which asks Shazam's song recognition (through the free, unofficial `shazamio` library) what it is. Nothing is recorded or kept.
 

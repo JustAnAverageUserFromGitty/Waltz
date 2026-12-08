@@ -200,6 +200,9 @@ h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--li
 .dl-cov{background:linear-gradient(135deg,var(--accent),var(--gold2))}
 .liked-cov{background:linear-gradient(135deg,#3d0e1b,#7a1f35 55%,#b0485f)}
 .hist-cov{background:linear-gradient(135deg,#1d2b3a,#36506b 55%,#6f8fae);display:grid;place-items:center}.hist-cov svg{width:45%;height:45%}
+.smart-cov{display:grid;place-items:center}.smart-cov svg{width:45%;height:45%}
+.smart-repeat{background:linear-gradient(135deg,#3a1d0e,#8a4b1f 55%,#d08a4a)}.smart-most{background:linear-gradient(135deg,#0e2a24,#1f6a58 55%,#5fae96)}
+.smart-forgotten{background:linear-gradient(135deg,#2a1d3a,#5b3f7a 55%,#a184c4)}.smart-added{background:linear-gradient(135deg,#1c1c1c,#4a4033 55%,#a08b63)}
 .day{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8a7a66);margin:16px 0 4px}
 .meta .t{font-weight:500}
 .t.playing{color:var(--gold2)}
@@ -589,10 +592,10 @@ addEventListener('focus', () => pullLib());
 const isLiked = id => lib.liked.some(t => t.id === id);
 function toggleLike(t) {
   if (isLiked(t.id)) { const k = lib.liked.findIndex(x => x.id === t.id), was = lib.liked[k]; lib.liked = lib.liked.filter(x => x.id !== t.id); toast('Removed from Liked Songs', () => { if (!isLiked(t.id)) lib.liked.splice(k, 0, was); }); }
-  else { lib.liked.unshift(slim(t)); autoSave(t); toast('Added to Liked Songs'); }
+  else { lib.liked.unshift(slim(t)); markAdded(t); autoSave(t); toast('Added to Liked Songs'); }
   save(); render(); updateNow();
 }
-function addRecent(t) { lib.recent = [slim(t), ...lib.recent.filter(x => x.id !== t.id)].slice(0, 300); lib.lastPlayed[t.id] = Date.now(); lib.plays = lib.plays || {}; lib.plays[t.id] = (lib.plays[t.id] || 0) + 1; save(); if (lib.plays[t.id] >= 3) setTimeout(smartDownloads, 15000); }
+function addRecent(t) { lib.recent = [slim(t), ...lib.recent.filter(x => x.id !== t.id)].slice(0, 300); lib.lastPlayed[t.id] = Date.now(); lib.plays = lib.plays || {}; lib.plays[t.id] = (lib.plays[t.id] || 0) + 1; lib.log = [...(lib.log || []), [t.id, Date.now()]].slice(-3000); save(); if (lib.plays[t.id] >= 3) setTimeout(smartDownloads, 15000); }
 const smartOn = () => localStorage.getItem('smart') !== '0';
 function smartDownloads() {   // keep your most-played songs on the phone
   if (!smartOn() || !canStream()) return;
@@ -608,8 +611,36 @@ function downloadedTracks() {
 const getPl = id => id === 'liked' ? { id: 'liked', name: 'Liked Songs', tracks: lib.liked }
   : id === 'downloads' ? { id: 'downloads', name: 'Downloads', tracks: downloadedTracks() }
   : id === 'history' ? { id: 'history', name: 'History', tracks: lib.recent }
-  : lib.playlists.find(p => p.id === id);
-const isSpecial = id => id === 'liked' || id === 'downloads' || id === 'history';
+  : lib.playlists.find(p => p.id === id) ? lib.playlists.find(p => p.id === id)
+  : SMART[id] ? { id, name: SMART[id].name, tracks: SMART[id].tracks(), smart: true }
+  : null;
+const isSpecial = id => id === 'liked' || id === 'downloads' || id === 'history' || !!SMART[id];
+const markAdded = t => { lib.added = { ...(lib.added || {}), [t.id]: Date.now() }; };
+/* Smart playlists: made from what you play and like, and kept up to date by themselves. */
+const DAY = 86400e3;
+const SMART = {
+  repeat: { name: 'On Repeat', about: 'What you’ve played most this month', tracks() {
+    const known = knownTracks(), since = Date.now() - 30 * DAY, n = new Map(), last = new Map();
+    for (const [id, at] of lib.log || []) if (at >= since && known.has(id)) { n.set(id, (n.get(id) || 0) + 1); last.set(id, at); }
+    return [...n].filter(([, c]) => c >= 3).sort((a, b) => b[1] - a[1] || last.get(b[0]) - last.get(a[0])).slice(0, 30).map(([id]) => known.get(id));
+  } },
+  most: { name: 'Most Played', about: 'Your most played songs of all time', tracks() {
+    const known = knownTracks();
+    return Object.entries(lib.plays || {}).filter(([id, c]) => c >= 2 && known.has(id)).sort((a, b) => b[1] - a[1]).slice(0, 50).map(([id]) => known.get(id));
+  } },
+  forgotten: { name: 'Forgotten Favourites', about: 'Songs you loved but haven’t played in 2 months', tracks() {
+    const known = knownTracks(), plays = lib.plays || {}, old = Date.now() - 60 * DAY, liked = new Set(lib.liked.map(t => t.id));
+    return [...known.values()].filter(t => (liked.has(t.id) || (plays[t.id] || 0) >= 5) && (lib.lastPlayed[t.id] || 0) > 0 && lib.lastPlayed[t.id] < old)
+      .sort((a, b) => (plays[b.id] || 0) - (plays[a.id] || 0)).slice(0, 50);
+  } },
+  added: { name: 'Recently Added', about: 'Songs you liked or added to a playlist lately', tracks() {
+    const known = knownTracks(), at = lib.added || {};
+    const dated = Object.entries(at).filter(([id]) => known.has(id)).sort((a, b) => b[1] - a[1]).map(([id]) => known.get(id));
+    const seen = new Set(dated.map(t => t.id));
+    return [...dated, ...lib.liked.filter(t => !seen.has(t.id))].slice(0, 50);   // (older likes, newest first)
+  } },
+};
+const smartLists = () => Object.keys(SMART).map(getPl).filter(p => p.tracks.length);
 function removeFromHistory(t) {
   const k = lib.recent.findIndex(x => x.id === t.id); if (k < 0) return;
   const [was] = lib.recent.splice(k, 1), prev = (lib.histOff || {})[t.id];
@@ -631,7 +662,7 @@ function newPlaylist(thenAdd) {
   const name = (prompt('Give your playlist a name', 'My playlist #' + (lib.playlists.length + 1)) || '').trim();
   if (!name) return;
   lib.playlists.unshift({ id: uid(), name, tracks: thenAdd ? [slim(thenAdd)] : [] });
-  if (thenAdd) autoSave(thenAdd);
+  if (thenAdd) { markAdded(thenAdd); autoSave(thenAdd); }
   save(); render(); toast(thenAdd ? `Added to ${name}` : `Created ${name}`);
 }
 const keepIds = () => new Set([...lib.liked, ...lib.playlists.flatMap(p => p.tracks)].map(t => t.id));
@@ -649,9 +680,18 @@ let search = { q: '', results: [], loading: false };
 let home = JSON.parse(localStorage.getItem('home') || 'null');
 const listNames = {};
 function go(v) { view = v; render(); window.scrollTo(0, 0); if (v.name === 'playlist') warmLinks(getPl(v.id)?.tracks || []); }
+const libRow = p => `<button class="row" style="width:100%;text-align:left" data-open="${p.id}">${plCover(p)}
+  <div class="meta"><div class="t">${esc(p.name)}</div><div class="a"><span>${p.id === 'downloads' ? 'On this phone' : p.id === 'history' ? 'Songs you played' : p.smart ? 'Made for you' : 'Playlist'} · ${p.tracks.length} song${p.tracks.length === 1 ? '' : 's'}</span></div></div></button>`;
+const SMART_ICON = {
+  repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="#f3ead8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>',
+  most: '<svg viewBox="0 0 24 24" fill="none" stroke="#f3ead8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20V11M12 20V4M18 20v-6"/></svg>',
+  forgotten: '<svg viewBox="0 0 24 24" fill="none" stroke="#f3ead8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8.5c-1.2-1.6-4-1-4 1.2 0 2.1 4 4.3 4 4.3s4-2.2 4-4.3c0-2.2-2.8-2.8-4-1.2z" fill="#f3ead8" stroke="none"/></svg>',
+  added: '<svg viewBox="0 0 24 24" fill="none" stroke="#f3ead8" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+};
 function plCover(pl) {
   if (pl.id === 'liked') return `<div class="cov liked-cov">${ICON.heartOn.replace('fill:var(--accent)', 'fill:#f3ead8')}</div>`;
   if (pl.id === 'history') return `<div class="cov hist-cov"><svg viewBox="0 0 24 24" fill="none" stroke="#f3ead8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div>`;
+  if (SMART[pl.id]) return `<div class="cov smart-cov smart-${pl.id}">${SMART_ICON[pl.id]}</div>`;
   if (pl.id === 'downloads') return `<div class="cov dl-cov"><svg viewBox="0 0 24 24" fill="none" stroke="#1f1b16" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></div>`;
   const t = pl.tracks[0];
   return t ? `<div class="cov" style="background-image:url('${artSrc(t)}')"></div>` : `<div class="cov" style="display:grid;place-items:center;color:#8a7a66">♪</div>`;
@@ -686,7 +726,8 @@ function render() {
   if (view.name === 'home') {
     const h = new Date().getHours();
     const greet = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-    const tiles = [getPl('liked'), ...(saved.size ? [getPl('downloads')] : []), ...lib.playlists].slice(0, 8);
+    const rep = getPl('repeat');
+    const tiles = [getPl('liked'), ...(rep.tracks.length ? [rep] : []), ...(saved.size ? [getPl('downloads')] : []), ...lib.playlists].slice(0, 8);
     const off = !canStream(), dl = downloadedTracks().slice(0, 20), top = topSongs();
     const playable = ts => off ? ts.filter(t => saved.has(t.id)) : ts;
     m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button class="iconbtn" data-settings style="color:var(--ink)">${ICON.gear}</button></div></div>
@@ -719,17 +760,17 @@ function render() {
   } else if (view.name === 'library') {
     m.innerHTML = `<div class="top"><h1>Your Library</h1>${offline}</div>
       <button class="pill" data-newpl>＋ New playlist</button><div style="height:12px"></div>
-      ${[getPl('liked'), getPl('history'), getPl('downloads'), ...lib.playlists].map(p => `<button class="row" style="width:100%;text-align:left" data-open="${p.id}">${plCover(p)}
-        <div class="meta"><div class="t">${esc(p.name)}</div><div class="a"><span>${p.id === 'downloads' ? 'On this phone' : p.id === 'history' ? 'Songs you played' : 'Playlist'} · ${p.tracks.length} song${p.tracks.length === 1 ? '' : 's'}</span></div></div></button>`).join('')}`;
+      ${[getPl('liked'), getPl('history'), getPl('downloads'), ...lib.playlists].map(libRow).join('')}
+      ${smartLists().length ? `<h2>Made for you</h2>${smartLists().map(libRow).join('')}` : ''}`;
   } else if (view.name === 'playlist') {
     const pl = getPl(view.id); if (!pl) return go({ name: 'library' });
     const have = pl.tracks.filter(t => saved.has(t.id)).length;
     m.innerHTML = `<button class="back" data-back>‹</button>
-      <div class="plhead">${plCover(pl)}<h1 style="margin:0">${esc(pl.name)}</h1><div class="muted">${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'} · ${pl.id === 'downloads' ? mb([...saved.values()].reduce((a, b) => a + b, 0)) + ' on this phone' : have + ' downloaded'}</div></div>
+      <div class="plhead">${plCover(pl)}<h1 style="margin:0">${esc(pl.name)}</h1>${pl.smart ? `<div class="muted" style="margin-bottom:2px">${SMART[pl.id].about}</div>` : ''}<div class="muted">${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'} · ${pl.id === 'downloads' ? mb([...saved.values()].reduce((a, b) => a + b, 0)) + ' on this phone' : have + ' downloaded'}</div></div>
       <div class="plbar">${!isSpecial(pl.id) ? `<button class="iconbtn" data-plmenu style="font-size:22px">⋯</button>` : ''}
         ${view.edit ? '' : have < pl.tracks.length ? '<button class="pill" data-pldl>↓ Download all</button>' : ''}
         ${pl.id === 'history' && pl.tracks.length ? '<button class="pill" data-clearhist>Clear</button>' : ''}
-        ${pl.id !== 'downloads' && pl.id !== 'history' && pl.tracks.length > 1 ? `<button class="pill ${view.edit ? 'done' : ''}" data-reorder>${view.edit ? 'Done' : '⇅ Reorder'}</button>` : ''}<div class="sp"></div>
+        ${pl.id !== 'downloads' && pl.id !== 'history' && !pl.smart && pl.tracks.length > 1 ? `<button class="pill ${view.edit ? 'done' : ''}" data-reorder>${view.edit ? 'Done' : '⇅ Reorder'}</button>` : ''}<div class="sp"></div>
         <button class="iconbtn" data-plshuffle>${ICON.shuffle}</button>
         <button class="bigplay" data-plplay>${ICON.play.replace('<svg', '<svg width="26" height="26"')}</button></div>
       ${view.edit ? '<div class="muted" style="font-size:13px;margin:0 0 6px">Drag ≡ to move a song</div>' : ''}
@@ -759,6 +800,7 @@ function render() {
         <div class="item" style="display:block"><b>Headings</b>
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Your PC</h2>
+      <div class="set"><button class="item" data-backups><span>Library backups<br><span class="muted" style="font-size:12px">Your PC saves your liked songs and playlists every day they change. Bring back a playlist, or everything, from any of the last 30 days</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-screenoff><span>Turn off the PC screen<br><span class="muted" style="font-size:12px">For bedtime: the monitors go dark and Waltz keeps running. Move the mouse to turn them back on.</span></span><span class="muted">☾</span></button></div>
       <div class="set"><div class="item"><span>Audio quality</span><span class="muted">High · ${fmt === 'opus' ? 'Opus' : 'AAC'}</span></div>
         <div class="item"><span>Version<br><span class="muted" style="font-size:12px" id="vernotes"></span></span><span class="muted" id="vername" style="white-space:nowrap;margin-left:12px">…</span></div></div>`;
@@ -917,6 +959,7 @@ $('#main').addEventListener('click', e => {
   if (th) { const [k, v] = th.dataset.theme.split(':'); localStorage.setItem('theme', JSON.stringify({ ...theme(), [k]: v })); applyTheme(); return render(); }
   if (t.closest('[data-reorder]')) { view.edit = !view.edit; view.f = ''; return render(); }
   if (view.edit && t.closest('#plrows')) return;
+  if (t.closest('[data-backups]')) return showBackups();
   if (t.closest('[data-beats]')) { localStorage.setItem('beats', beatsOn() ? '0' : '1'); pulseWake(); return render(); }
   if (t.closest('[data-mix]')) { localStorage.setItem('mix', localStorage.getItem('mix') === '1' ? '0' : '1'); applyMix(); toast(localStorage.getItem('mix') === '1' ? 'Waltz will play alongside other apps' : 'Other apps will pause Waltz, as before'); return render(); }
   if (t.closest('[data-autoplay]')) { localStorage.setItem('autoplay', localStorage.getItem('autoplay') === '0' ? '1' : '0'); autoFor = ''; return render(); }
@@ -984,7 +1027,7 @@ function pickPlaylist(tr) {
   sheetOpts('<div class="hdr"><b>Add to playlist</b></div>', [['＋', 'New playlist', () => newPlaylist(tr)],
     ...lib.playlists.map(p => ['♪', p.name, () => {
       if (p.tracks.some(x => x.id === tr.id)) return toast('Already in ' + p.name);
-      p.tracks.push(slim(tr)); autoSave(tr); save(); render(); toast('Added to ' + p.name);
+      p.tracks.push(slim(tr)); markAdded(tr); autoSave(tr); save(); render(); toast('Added to ' + p.name);
     }])]);
 }
 function plMenu(pl) {
@@ -994,6 +1037,42 @@ function plMenu(pl) {
     ['🗑', 'Delete playlist', () => { const k = lib.playlists.indexOf(pl); lib.playlists = lib.playlists.filter(p => p.id !== pl.id); save(); go({ name: 'library' });
       toast(`Deleted ${pl.name}`, () => { if (!lib.playlists.includes(pl)) lib.playlists.splice(k, 0, pl); }); }],
   ]);
+}
+/* Library backups (made by the PC, one a day): bring back a playlist, or everything. */
+function backupName(n) {
+  const [day, hm] = n.split('.'), d = new Date(day + 'T12:00:00'), today = new Date(); today.setHours(12, 0, 0, 0);
+  const ago = Math.round((today - d) / 86400e3);
+  const name = ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  return hm ? `${name}, before restoring at ${hm.slice(0, 2)}:${hm.slice(2)}` : `${name}, start of the day`;
+}
+async function showBackups() {
+  if (!canStream()) return toast('Needs your PC');
+  let list;
+  try { list = await (await api('/api/backups')).json(); } catch (e) { if (e.message !== 'login') toast("Couldn't reach your PC"); return; }
+  if (!list.length) return toast('No backups yet: your PC makes one each day your library changes');
+  sheetOpts(`<div class="hdr" style="display:block"><b>Library backups</b><div class="muted" style="font-size:13px;margin-top:6px;line-height:1.45">How your liked songs and playlists were. Pick a day.</div></div>`,
+    list.map(b => ['⟲', `${backupName(b.name)} · ${b.liked} liked · ${b.playlists} playlist${b.playlists === 1 ? '' : 's'}`, () => showBackup(b)]));
+}
+async function showBackup(b) {
+  let d;
+  try { d = await (await api('/api/backups/' + b.name)).json(); } catch { return toast("Couldn't reach your PC"); }
+  const now = new Map(lib.playlists.map(p => [p.id, p])), ids = ts => (ts || []).map(t => t.id).join();
+  const changed = (d.playlists || []).filter(p => { const c = now.get(p.id); return !c || c.name !== p.name || ids(c.tracks) !== ids(p.tracks); });
+  sheetOpts(`<div class="hdr" style="display:block"><b>${esc(backupName(b.name))}</b><div class="muted" style="font-size:13px;margin-top:6px;line-height:1.45">${b.liked} liked song${b.liked === 1 ? '' : 's'} · ${b.playlists} playlist${b.playlists === 1 ? '' : 's'}${changed.length ? '' : ' · your playlists are the same now'}</div></div>`, [
+    ...changed.map(p => ['＋', `${now.has(p.id) ? 'Put back' : 'Bring back'} “${p.name}” as it was (${(p.tracks || []).length} songs)`, () => restoreBackup(b.name, { playlist: p.id }, `“${p.name}” is back`)]),
+    ['⟲', 'Restore all liked songs and playlists from this day', () => {
+      if (confirm(`Put your liked songs and playlists back to how they were (${backupName(b.name)})? Your history stays. Your library as it is now is saved first, so you can undo this from Library backups.`))
+        restoreBackup(b.name, { all: true }, 'Library restored');
+    }],
+  ]);
+}
+async function restoreBackup(name, body, msg) {
+  if (libDirty()) await pushLib();             // (your latest changes reach the PC first)
+  try {
+    const r = await api(`/api/backups/${name}/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw 0;
+    adoptLib(await r.json()); localStorage.removeItem('libdirty'); render(); toast(msg);
+  } catch (e) { if (e.message !== 'login') toast("Couldn't restore it — is your PC on?"); }
 }
 function sheetOpts(head, opts) {
   openSheet(head + opts.map((o, i) => `<button class="opt" data-o="${i}"><b>${o[0]}</b>${esc(o[1])}</button>`).join(''));

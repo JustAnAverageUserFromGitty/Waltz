@@ -254,6 +254,7 @@ def merge_playlists(b, s, l):
 
 
 HISTORY = 300   # songs kept in your listening history
+PLAY_LOG = 3000  # plays remembered with their time (for "On repeat")
 
 
 def merge_lib(b, s, l):
@@ -268,6 +269,13 @@ def merge_lib(b, s, l):
     for k, v in (l.get("plays") or {}).items():
         plays[k] = max(plays.get(k, 0) + v - bp.get(k, 0), v, plays.get(k, 0)) if b is not None else max(v, plays.get(k, 0))
     out["plays"] = plays
+    # when songs were played (for "On repeat") and added (for "Recently added"), from every device
+    log = {(e[0], e[1]) for e in (s.get("log") or []) + (l.get("log") or []) if isinstance(e, list) and len(e) == 2}
+    out["log"] = [list(e) for e in sorted(log, key=lambda e: e[1])][-PLAY_LOG:]
+    added = {**(s.get("added") or {})}
+    for k, v in (l.get("added") or {}).items():
+        added[k] = max(v or 0, added.get(k) or 0)
+    out["added"] = added
     # listening history: songs removed from it (or a cleared history) stay gone on every device,
     # unless the song is played again later
     # (the device that changed it last wins, so an Undo sticks too)
@@ -281,6 +289,83 @@ def merge_lib(b, s, l):
             seen.add(i); rec.append(t)
     out["recent"] = rec[:HISTORY]
     return out
+
+
+# Daily backups: the first change each day saves the library as it was, so a mistake (or a
+# broken phone) never costs more than that day. Kept: the last 30 days, then one a month for a year.
+BACKUPS = DATA / "backups"
+BACKUP_RE = re.compile(r"\d{4}-\d{2}-\d{2}(\.\d{4})?$")
+
+
+def backup(d, name=None):
+    if not (d.get("liked") or d.get("playlists")):
+        return
+    BACKUPS.mkdir(exist_ok=True)
+    f = BACKUPS / f"{name or time.strftime('%Y-%m-%d')}.json"
+    if f.exists() and not name:
+        return
+    f.write_text(json.dumps({k: d.get(k) for k in ("liked", "playlists")}, ensure_ascii=False), "utf-8")
+    days = sorted((x for x in BACKUPS.glob("*.json") if BACKUP_RE.match(x.stem)), key=lambda x: x.stem, reverse=True)
+    keep, months = set(days[:30]), set()
+    for x in reversed(days[30:]):                      # older ones: the first of each month, for a year
+        m = x.stem[:7]
+        if m not in months and x.stem >= time.strftime("%Y-%m", time.localtime(time.time() - 366 * 86400)):
+            months.add(m); keep.add(x)
+    for x in days:
+        if x not in keep:
+            x.unlink(missing_ok=True)
+
+
+def backup_list():
+    out = []
+    for f in sorted(BACKUPS.glob("*.json"), key=lambda x: x.stem, reverse=True) if BACKUPS.exists() else []:
+        if not BACKUP_RE.match(f.stem):
+            continue
+        try:
+            d = json.loads(f.read_text("utf-8"))
+        except ValueError:
+            continue
+        pls = d.get("playlists") or []
+        out.append({"name": f.stem, "liked": len(d.get("liked") or []), "playlists": len(pls),
+                    "songs": sum(len(p.get("tracks") or []) for p in pls)})
+    return out
+
+
+@app.get("/api/backups")
+def backups():
+    return jsonify(backup_list())
+
+
+@app.get("/api/backups/<name>")
+def backup_get(name):
+    if not BACKUP_RE.match(name) or not (BACKUPS / f"{name}.json").exists():
+        abort(404)
+    return jsonify(json.loads((BACKUPS / f"{name}.json").read_text("utf-8")))
+
+
+@app.post("/api/backups/<name>/restore")
+def backup_restore(name):
+    """Bring back one playlist from a backup ({"playlist": id}), or your liked songs and all your
+    playlists as they were ({"all": true}). Your history and plays stay as they are."""
+    if not BACKUP_RE.match(name) or not (BACKUPS / f"{name}.json").exists():
+        abort(404)
+    b = json.loads((BACKUPS / f"{name}.json").read_text("utf-8"))
+    body = request.get_json(silent=True) or {}
+    with lib_lock:
+        rev, cur = lib_read()
+        if body.get("all"):
+            backup(cur, time.strftime("%Y-%m-%d.%H%M"))     # (so the restore itself can be undone)
+            new = {**cur, "liked": b.get("liked") or [], "playlists": b.get("playlists") or []}
+        else:
+            pl = next((x for x in b.get("playlists") or [] if x.get("id") == body.get("playlist")), None)
+            if not pl:
+                abort(404)
+            pls = [x for x in cur.get("playlists") or [] if x.get("id") != pl.get("id")]
+            at = next((i for i, x in enumerate(cur.get("playlists") or []) if x.get("id") == pl.get("id")), len(pls))
+            new = {**cur, "playlists": pls[:at] + [pl] + pls[at:]}
+        rev += 1
+        lib_write(rev, new)
+    return jsonify(rev=rev, lib=new)
 
 
 @app.get("/api/library")
@@ -314,6 +399,8 @@ def put_library():
         else:
             merged = merge_lib(lib_at(base) if base is not None else None, server, local)
         if merged != server or not (LIB_HIST / f"{rev}.json").exists():
+            if merged != server:
+                backup(server)                               # (the day's first change: how it was before)
             rev += 1
             lib_write(rev, merged)
     return jsonify(rev=rev, lib=merged)
@@ -450,18 +537,22 @@ def search():
     q = request.args.get("q", "").strip()
     if not q:
         return jsonify([])
+    import classical
+    q = classical.search_text(q)          # classical: "rach prelude 3 2" -> "rachmaninoff Prelude Op. 3 No. 2"
+    is_cl = classical.is_classical(q)
     # Songs from YouTube Music's catalog, plus uploads from YouTube channels, for music
     # that isn't in the catalog (fan albums, YouTubers' songs, covers, remixes...).
     vids = pool.submit(search_videos, q)
-    import classical
     # classical: videos with the sheet music moving along with the recording come first
-    scored = pool.submit(search_videos, q + " score") if classical.is_classical(q) else None
+    scored = pool.submit(search_videos, q + " score") if is_cl else None
     try:
         res = yt.search(q, filter="songs", limit=30)
     except Exception as e:
         res = None
         err = str(e)
     out = [norm(r) for r in (res or []) if r.get("videoId")]
+    if is_cl:
+        out = classical.rank(out, q)      # the right piece, well-known performers, no "music for sleep"
     try:
         more = vids.result(timeout=12)
     except Exception:
