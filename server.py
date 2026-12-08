@@ -1299,10 +1299,24 @@ def has_cookies():
 def first_clients():
     """The apps the full way asks as first. Signed in, YouTube's TV app alone is enough: one ask
     instead of three or four, and it needs no PO token."""
-    return SIGNED_IN_CLIENTS if has_cookies() else PO_FIRST
+    if not has_cookies():
+        return PO_FIRST
+    return SIGNED_IN_CLIENTS if STUDIO[0] < 3 else ["tv_downgraded"]
 
 
-SIGNED_IN_CLIENTS = ["tv_downgraded"]
+# Signed in, Waltz first asks as YouTube Studio (the app creators manage their channels with):
+# it seems to get no ads, so YouTube doesn't hold the song back for an ad's length (about 5 s).
+# If that fails 3 times in a row, it asks as the TV app instead, until Waltz restarts.
+SIGNED_IN_CLIENTS = [c for c in os.environ.get("WALTZ_SIGNED_IN_CLIENTS", "web_creator").split(",") if c]
+STUDIO = [0]          # YouTube Studio's failures in a row
+
+
+def studio_result(ok):
+    if not has_cookies() or SIGNED_IN_CLIENTS == ["tv_downgraded"] or STUDIO[0] >= 3:
+        return
+    STUDIO[0] = 0 if ok else STUDIO[0] + 1
+    if STUDIO[0] == 3:
+        log(f"asking as {', '.join(SIGNED_IN_CLIENTS)} failed 3 times in a row: asking as YouTube's TV app from now on")
 
 
 def full_url(vid):
@@ -1473,7 +1487,11 @@ def resolve(vid, fmt):
                 log(f"{vid}: yt-dlp couldn't find it the quick way ({time.time() - t0:.1f}s): {str(e)[:300]}")
             try:
                 info = ydl_info(fmt, False, full_url(vid))
+                if info.get("protocol") != "https" or not info.get("url"):
+                    raise RuntimeError(f"no plain audio file (format {info.get('format_id')}, {info.get('protocol')})")
+                studio_result(True)
             except Exception as e:
+                studio_result(False)
                 if not POT_UP[0] or first_clients() == PO_CLIENTS:
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s, no PO token helper yet): {str(e)[:300]}")
                     raise
@@ -1494,7 +1512,7 @@ def resolve(vid, fmt):
                 AVAILABLE_AT.clear()
             AVAILABLE_AT[info["url"]] = info["available_at"]
         pot = "" if way == "quick" else (", signed in" if has_cookies() else ", with a PO token" if POT_UP[0] else ", no PO token helper yet")
-        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'}, the {way} way{pot})"
+        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}{' ' + repr(info.get('format_note')) if way != 'quick' and info.get('format_note') else ''}, {proto or '?'}, the {way} way{pot})"
             + (f"; YouTube holds it back {held:.0f}s more, for an ad" if held > 0 else ""))
         if not info.get("url"):
             raise RuntimeError("no audio link")
