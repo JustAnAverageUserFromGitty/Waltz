@@ -1066,21 +1066,35 @@ def yt_pieces(url, headers, start, end, first=None):
                 raise RuntimeError("YouTube stopped sending the song")
 
 
-_tl = threading.local()
+# Warm yt-dlps, shared by every thread. A fresh one first has to fetch YouTube's player code and
+# work out its puzzle (several seconds); one that has done that finds the next songs in ~1-2 s.
+# (A yt-dlp can't be used by two threads at once, so each is lent out to one at a time.)
+_ydl_free: dict = {}
+_ydl_lock = threading.Lock()
 
 
-def _ydl(fmt, fast):
-    """One yt-dlp per thread, kept between songs: it remembers YouTube's player code, so later
-    songs are found faster. 'fast' skips stream lists Waltz never uses."""
-    cache = _tl.__dict__.setdefault("ydl", {})
+def _new_ydl(fmt, fast):
+    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0],
+            "socket_timeout": 20}           # a stuck connection to YouTube gives an error, instead of waiting forever
+    if fast:
+        opts["extractor_args"] = {"youtube": {"skip": ["hls", "dash", "translated_subs"]}}
+    return yt_dlp.YoutubeDL(opts)
+
+
+def ydl_info(fmt, fast, url):
+    """yt-dlp's details for a link, from a warm yt-dlp if one is free."""
     key = (fmt, fast)
-    if key not in cache:
-        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0],
-                "socket_timeout": 20}           # a stuck connection to YouTube gives an error, instead of waiting forever
-        if fast:
-            opts["extractor_args"] = {"youtube": {"skip": ["hls", "dash", "translated_subs"]}}
-        cache[key] = yt_dlp.YoutubeDL(opts)
-    return cache[key]
+    with _ydl_lock:
+        free = _ydl_free.setdefault(key, [])
+        y = free.pop() if free else None
+    if y is None:
+        y = _new_ydl(fmt, fast)
+    try:
+        return y.extract_info(url, download=False)
+    finally:
+        with _ydl_lock:
+            if len(_ydl_free[key]) < 6:
+                _ydl_free[key].append(y)
 
 
 LOG_TAIL = collections.deque(maxlen=300)   # the latest lines, for the PC log screen in the app's Settings
@@ -1142,11 +1156,11 @@ def resolve(vid, fmt):
             return hit
         t0 = time.time()
         try:
-            info = _ydl(fmt, True).extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
+            info = ydl_info(fmt, True, f"https://music.youtube.com/watch?v={vid}")
         except Exception as e:
             log(f"{vid}: yt-dlp couldn't find it the quick way ({time.time() - t0:.1f}s): {str(e)[:300]}")
             try:
-                info = _ydl(fmt, False).extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
+                info = ydl_info(fmt, False, f"https://music.youtube.com/watch?v={vid}")
             except Exception as e:
                 log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e)[:300]}")
                 raise
