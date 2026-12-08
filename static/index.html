@@ -1596,7 +1596,9 @@ setInterval(() => {
   if (Math.abs(c - wdLast) < 0.05) wdSame++; else { wdSame = 0; wdClear(); }
   wdLast = c;
   if (!loading && wdSame >= 2) { loading = wdSet = true; updateNow(); }   // show it's catching up
-  if (wdSame >= 10) {                                                // ~10 s with nothing coming
+  // ~10 s with nothing coming. A song that hasn't started yet gets longer: the PC may still be
+  // finding it on YouTube (that can take a while), and reloading would only start that over.
+  if (wdSame >= (c < 0.5 && audio.readyState < 3 ? 30 : 10)) {
     wdSame = 0;
     if (++wdStuck >= 2 && canStream() && playWhole(t)) return;
     if (wdStuck >= 3 || !canStream()) { toast("That song got stuck — skipping"); return next(true); }
