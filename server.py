@@ -1751,18 +1751,30 @@ def download(vid, fmt):
         try:   # fast way: fetch the file straight from the link we already know
             _, url, headers = resolve(vid, fmt)
             first = yt_open(url, headers, 0)
+            if first is None and url in DIRECT_REFUSED:
+                # YouTube sometimes refuses the first ask for a fresh link and takes the next one
+                # (yt-dlp's own download right after always went through). Ask once more: Waltz's
+                # fetch is much quicker than yt-dlp's (under a second for a whole song).
+                time.sleep(0.5)
+                DIRECT_REFUSED.pop(url, None)
+                t1 = time.time()
+                first = yt_open(url, headers, 0)
+                log(f"{vid}: asked YouTube again after it refused: "
+                    + ("this time it said yes" if first is not None else f"refused again ({time.time() - t1:.1f}s)"))
             if first is None:
                 if url in DIRECT_REFUSED and _download_same_ydl(vid, fmt, url):
                     prune_cache()
                     return cached(vid, ext)
                 raise RuntimeError("no song file")
             want = yt_total(first)
+            t_dl = time.time()
             with open(tmp, "wb") as f:
                 for chunk in yt_pieces(url, headers, 0, want - 1, first):
                     f.write(chunk)
             size = tmp.stat().st_size
             if size < 10000 or (want and size != want):     # cut off partway: never keep half a song
                 raise RuntimeError("incomplete file")
+            log(f"{vid}: downloaded straight from YouTube in {time.time() - t_dl:.1f}s ({size / 1e6:.1f} MB)")
             fix_m4a(tmp, CACHE / f"{vid}.{ext}")
         except Exception as e:
             log(f"{vid}: fast download failed ({e}), using yt-dlp")
