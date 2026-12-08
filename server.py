@@ -1304,10 +1304,10 @@ def first_clients():
     return SIGNED_IN_CLIENTS if STUDIO[0] < 3 else ["tv_downgraded"]
 
 
-# Signed in, Waltz first asks as YouTube Studio (the app creators manage their channels with):
-# it seems to get no ads, so YouTube doesn't hold the song back for an ad's length (about 5 s).
-# If that fails 3 times in a row, it asks as the TV app instead, until Waltz restarts.
-SIGNED_IN_CLIENTS = [c for c in os.environ.get("WALTZ_SIGNED_IN_CLIENTS", "web_creator").split(",") if c]
+# Signed in, Waltz asks as YouTube's TV app. (Another app can be tried with WALTZ_SIGNED_IN_CLIENTS
+# in service\env.bat; if it fails 3 times in a row, the TV app is used again. YouTube Studio,
+# "web_creator", was tried in 2.59: it gave no plain audio file.)
+SIGNED_IN_CLIENTS = [c for c in os.environ.get("WALTZ_SIGNED_IN_CLIENTS", "tv_downgraded").split(",") if c]
 STUDIO = [0]          # YouTube Studio's failures in a row
 
 
