@@ -898,6 +898,51 @@ def prune_cache():
 RESOLVED: dict = {}          # (vid, fmt) -> (time, url, headers): where YouTube has the audio file
 RESOLVE_TTL = 3 * 3600       # YouTube's links last ~6 hours
 http = requests.Session()
+# YouTube slows down (or cuts off) any one request for more than ~10 MB of a file: a long piece
+# (a symphony's movement, say) then stalls partway. So songs are fetched in pieces smaller than that.
+YT_PIECE = int(os.environ.get("WALTZ_YT_PIECE", 8 * 1024 * 1024))
+
+
+def yt_open(url, headers, start, end=None):
+    """Asks YouTube for the first piece from `start` (to `end` at most): the response, or None."""
+    stop = start + YT_PIECE - 1 if end is None else min(end, start + YT_PIECE - 1)
+    r = http.get(url, headers={**headers, "Range": f"bytes={start}-{stop}"}, stream=True, timeout=15)
+    if r.status_code != 206 or "/" not in r.headers.get("Content-Range", ""):
+        r.close()
+        return None
+    return r
+
+
+def yt_total(r):
+    return int(r.headers["Content-Range"].rsplit("/", 1)[1])
+
+
+def yt_pieces(url, headers, start, end, first=None):
+    """The file's bytes start..end (inclusive), piece after piece (a piece that breaks off is
+    asked for again from where it stopped)."""
+    pos, tries = start, 0
+    while pos <= end:
+        r = first or yt_open(url, headers, pos, end)
+        first = None
+        if r is None:
+            raise RuntimeError("YouTube stopped sending the song")
+        got = 0
+        try:
+            for chunk in r.iter_content(64 * 1024):
+                if chunk:
+                    got += len(chunk)
+                    pos += len(chunk)
+                    yield chunk
+        except (requests.RequestException, OSError):
+            pass
+        finally:
+            r.close()
+        if got:
+            tries = 0
+        else:
+            tries += 1
+            if tries >= 3:
+                raise RuntimeError("YouTube stopped sending the song")
 
 
 _tl = threading.local()
@@ -990,12 +1035,13 @@ def download(vid, fmt):
         tmp = CACHE / f"{vid}.{ext}.part"
         try:   # fast way: fetch the file straight from the link we already know
             _, url, headers = resolve(vid, fmt)
-            with http.get(url, headers=headers, stream=True, timeout=20) as r:
-                r.raise_for_status()
-                want = int(r.headers.get("Content-Length") or 0)
-                with open(tmp, "wb") as f:
-                    for chunk in r.iter_content(256 * 1024):
-                        f.write(chunk)
+            first = yt_open(url, headers, 0)
+            if first is None:
+                raise RuntimeError("no song file")
+            want = yt_total(first)
+            with open(tmp, "wb") as f:
+                for chunk in yt_pieces(url, headers, 0, want - 1, first):
+                    f.write(chunk)
             size = tmp.stat().st_size
             if size < 10000 or (want and size != want):     # cut off partway: never keep half a song
                 raise RuntimeError("incomplete file")
@@ -1566,15 +1612,15 @@ def serve_with_head(vid, fmt, head):
     up = None
     if end >= len(data):                                    # the rest comes from YouTube
         _, url, headers = resolve(vid, fmt)
-        up = http.get(url, headers={**headers, "Range": f"bytes={max(start, len(data))}-{end}"},
-                      stream=True, timeout=15)
+        up = yt_open(url, headers, max(start, len(data)), end)
         # The rest must come from the very same file as the saved start. If YouTube's link
         # expired, or now points at a different version of the song, the two halves don't
         # fit together and the phone would "play" silence. Start over from YouTube instead.
-        if up.status_code != 206 or not up.headers.get("Content-Range", "").endswith(f"/{total}"):
-            if up.status_code != 206:
+        if up is None or yt_total(up) != total:
+            if up is None:
                 RESOLVED.pop((vid, fmt), None)
-            up.close()
+            else:
+                up.close()
             HEADS.pop((vid, fmt), None)
             log(f"{vid}: saved start didn't match YouTube's file, starting it fresh")
             return None
@@ -1584,8 +1630,7 @@ def serve_with_head(vid, fmt, head):
             if start < len(data):
                 yield data[start:min(end + 1, len(data))]
             if up is not None:
-                for chunk in up.iter_content(64 * 1024):
-                    yield chunk
+                yield from yt_pieces(url, headers, max(start, len(data)), end, up)
         finally:
             if up is not None:
                 up.close()
@@ -1597,28 +1642,30 @@ def serve_with_head(vid, fmt, head):
 
 
 def stream_through(vid, fmt):
+    """YouTube's file passed straight through to the phone (the part it asks for), piece by piece."""
     _, url, headers = resolve(vid, fmt)
     keep_copy(vid, fmt)
-    h = dict(headers)
-    if request.headers.get("Range"):
-        h["Range"] = request.headers["Range"]
-    up = http.get(url, headers=h, stream=True, timeout=15)
-    if up.status_code not in (200, 206):
-        up.close()
+    m = re.match(r"bytes=(\d+)-(\d*)$", request.headers.get("Range", "").strip())
+    if request.headers.get("Range") and not m:
+        return None                                       # (an unusual request: the whole file instead)
+    start = int(m.group(1)) if m else 0
+    want = int(m.group(2)) if m and m.group(2) else None
+    up = yt_open(url, headers, start, want)
+    if up is None:
         RESOLVED.pop((vid, fmt), None)
         return None
-    out = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
-    for k in ("Content-Length", "Content-Range"):
-        if up.headers.get(k):
-            out[k] = up.headers[k]
+    total = yt_total(up)
+    end = min(want if want is not None else total - 1, total - 1)
+    out = {"Accept-Ranges": "bytes", "Cache-Control": "no-store", "Content-Length": str(end - start + 1)}
+    if m:
+        out["Content-Range"] = f"bytes {start}-{end}/{total}"
 
     def body():
         try:
-            for chunk in up.iter_content(64 * 1024):
-                yield chunk
+            yield from yt_pieces(url, headers, start, end, up)
         finally:
             up.close()
-    return Response(stream_with_context(body()), status=up.status_code, headers=out, mimetype=FORMATS[fmt][2])
+    return Response(stream_with_context(body()), status=206 if m else 200, headers=out, mimetype=FORMATS[fmt][2])
 
 
 @app.post("/api/screen-off")
