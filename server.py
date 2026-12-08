@@ -477,9 +477,10 @@ def use_covers(uploads, songs):
         return ""
     if todo:
         futures = [(item, pool.submit(look, item)) for item in todo]
+        until = time.time() + 2.5          # covers are a nicety: never hold up the search for long
         for (t, k), f in futures:
             try:
-                COVERS[k] = f.result(timeout=4)
+                COVERS[k] = f.result(timeout=max(0.05, until - time.time()))
             except Exception:
                 continue
             if COVERS[k]:
@@ -493,11 +494,12 @@ def core(title):
     return simple(t)
 
 
-def search_videos(q):
+def search_videos(q, limit=20):
     """Music uploaded by YouTube channels: creators' own songs, plus other people's
     uploads like lyric videos, sped up / slowed versions, covers and remixes."""
     out = []
-    for r in yt.search(q, filter="videos", limit=30):
+    # (20: YouTube sends 20 results at a time, so asking for more means a second, slower round trip)
+    for r in yt.search(q, filter="videos", limit=limit):
         if not r.get("videoId") or r.get("videoType") == "MUSIC_VIDEO_TYPE_ATV":
             continue
         t = norm(r)
@@ -538,6 +540,7 @@ def search():
     q = request.args.get("q", "").strip()
     if not q:
         return jsonify([])
+    t_start = time.time()
     import classical
     q = classical.search_text(q)          # classical: "rach prelude 3 2" -> "rachmaninoff Prelude Op. 3 No. 2"
     is_cl = classical.is_classical(q)
@@ -549,7 +552,7 @@ def search():
     # ...and before those, the piece played by the well-known piano YouTubers (Rousseau and co.)
     pianod = pool.submit(search_videos, q + " piano") if is_cl else None
     try:
-        res = yt.search(q, filter="songs", limit=30)
+        res = yt.search(q, filter="songs", limit=20)
     except Exception as e:
         res = None
         err = str(e)
@@ -624,6 +627,7 @@ def search():
     for t in out:
         for k in ("raw", "uploader", "official"):
             t.pop(k, None)
+    log(f"search took {time.time() - t_start:.1f}s ({len(out)} results{', classical' if is_cl else ''})")
     f = request.args.get("f", "opus")
     queue_prefetch([t["id"] for t in out[:2]], f)    # top results: fully ready
     queue_resolve([t["id"] for t in out[2:10]], f)   # the next ones: links ready, so they start fast too
@@ -720,7 +724,7 @@ def radio_tracks(vid, limit=40):
 # ======================= Home feed =======================
 home_cache: dict[str, tuple[float, dict]] = {}
 HOME_TTL = 3 * 3600
-pool = ThreadPoolExecutor(max_workers=4)
+pool = ThreadPoolExecutor(max_workers=12)   # searches run side by side (a classical search is 4 at once)
 
 
 def yt_home_shelves():
