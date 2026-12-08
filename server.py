@@ -1299,6 +1299,13 @@ def first_clients():
 SIGNED_IN_CLIENTS = ["tv_downgraded"]
 
 
+def full_url(vid):
+    """The link the full way looks up. Signed in, a music.youtube.com link makes yt-dlp also ask as
+    the YouTube Music website, whose audio links YouTube refused (403), so the plain YouTube link is
+    used: the same video and the same audio file."""
+    return f"https://{'www' if has_cookies() else 'music'}.youtube.com/watch?v={vid}"
+
+
 def with_cookies(opts):
     have = has_cookies()
     if have != _cookie_note[0]:
@@ -1447,7 +1454,7 @@ def resolve(vid, fmt):
             elif str(e) != "skipped":
                 log(f"{vid}: yt-dlp couldn't find it the quick way ({time.time() - t0:.1f}s): {str(e)[:300]}")
             try:
-                info = ydl_info(fmt, False, f"https://music.youtube.com/watch?v={vid}")
+                info = ydl_info(fmt, False, full_url(vid))
             except Exception as e:
                 if not POT_UP[0] or first_clients() == PO_CLIENTS:
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s, no PO token helper yet): {str(e)[:300]}")
@@ -1456,7 +1463,7 @@ def resolve(vid, fmt):
                 log(f"{vid}: asking as {', '.join(first_clients())} didn't work ({time.time() - t0:.1f}s): {str(e)[:150]}")
                 way = "full (all apps)"
                 try:
-                    info = ydl_info(fmt, "po_all", f"https://music.youtube.com/watch?v={vid}")
+                    info = ydl_info(fmt, "po_all", full_url(vid))
                 except Exception as e2:
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e2)[:300]}")
                     raise
@@ -1720,7 +1727,7 @@ def _download_ytdlp(vid, fmt):
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
         try:
             with yt_dlp.YoutubeDL(with_cookies(opts)) as y:
-                info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
+                info = y.extract_info(full_url(vid), download=True)
             break
         except Exception:
             if clients is tries[-1]:
