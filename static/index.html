@@ -1100,8 +1100,9 @@ function sheetOpts(head, opts) {
 const audio = $('#audio');
 let queue = [], orig = [], qi = -1, shuffle = false, repeat = 'off', fromName = '', curURL = null, loadToken = 0, loading = false;
 let pendingResume = false, resumeAt = 0, lastStateSave = 0;
+const silent = () => audio.src.startsWith('data:');   // the moment of silence that unlocks the player (see unlockAudio)
 function saveState(now) {   // remember the queue and position, in case iOS closes the app
-  if (qi < 0 || pendingResume) return;
+  if (qi < 0 || pendingResume || silent()) return;
   if (!now && Date.now() - lastStateSave < 4000) return;
   lastStateSave = Date.now();
   localStorage.setItem('state', JSON.stringify({ queue, orig, qi, shuffle, repeat, fromName, t: audio.currentTime || 0 }));
@@ -1154,6 +1155,7 @@ async function load(retried, resume) {
     warm(queue.slice(qi + 2, qi + 5));
     return;
   }
+  if (saved.has(t.id)) unlockAudio();     // (it's read from storage first: keep the tap's permission to play)
   audio.pause(); loading = true; addRecent(t); updateNow(); render(); showBackdrop(t);
   if ($('#full').classList.contains('ly')) showLyrics();
   setMeta(t);
@@ -1270,9 +1272,30 @@ function reloadHere() {
   loading = true; updateNow();
   return load(false, true);
 }
+/* iOS lets a page start sound only straight from a tap (or the lock screen), and only on an <audio>
+   that has played before in this page. After iOS closes the app, or the app reloads for an
+   update, the player is new: a downloaded song is read from storage first, and by the time it's
+   ready the tap no longer counts, so it silently didn't play. Playing a moment of silence
+   right in the tap unlocks the player, then the song can start when it's ready. */
+let unlocked = false;
+const SILENCE = (() => {
+  const n = 8000, b = new Uint8Array(44 + n), v = new DataView(b.buffer), s = 'RIFF____WAVEfmt ____________________data';
+  for (let i = 0; i < 40; i++) b[i] = s.charCodeAt(i);
+  v.setUint32(4, 36 + n, true); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  v.setUint32(40, n, true); b.fill(128, 44);
+  let bin = ''; for (const x of b) bin += String.fromCharCode(x);
+  return 'data:audio/wav;base64,' + btoa(bin);
+})();
+function unlockAudio() {
+  if (unlocked) return;
+  unlocked = true;
+  try { audio.src = SILENCE; audio.play().catch(() => {}); } catch {}
+}
+audio.addEventListener('playing', () => { unlocked = true; });
 function resume() {
   if (qi < 0) return;
-  if (pendingResume) { pendingResume = false; return load(false, true); }
+  if (pendingResume) { pendingResume = false; unlockAudio(); return load(false, true); }
   const stale = audio.error || !audio.src || audio.networkState === 3 ||
     (audio.dataset.stream && pausedAt && Date.now() - pausedAt > 60000);
   if (stale) return reloadHere();
@@ -1585,11 +1608,12 @@ function notesTick() {
 function applyMix() { try { if (navigator.audioSession) navigator.audioSession.type = localStorage.getItem('mix') === '1' ? 'ambient' : 'playback'; } catch {} }
 applyMix();
 audio.addEventListener('ended', () => {
+  if (silent()) return;
   if (sleepEnd) { sleepEnd = false; showSleep(); audio.currentTime = 0; toast('Sleep timer: paused'); return updateNow(); }
   next(true);
 });
 audio.addEventListener('error', async () => {
-  if (!audio.src || qi < 0) return;
+  if (!audio.src || qi < 0 || silent()) return;
   // The connection dropped while paused: nothing is wrong with the song. Pressing play reloads it.
   if (audio.paused && !loading && audio.error && audio.error.code === 2) return updateNow();
   const t = queue[qi];
@@ -1638,6 +1662,7 @@ setInterval(() => {
 }, 1000);
 let dragging = false;
 audio.addEventListener('timeupdate', () => {
+  if (silent()) return;
   const d = audio.duration || queue[qi]?.duration || 0, c = audio.currentTime;
   $('#miniProg i').style.width = d ? (c / d * 100) + '%' : 0;
   if (!dragging) { $('#seek').value = d ? c / d * 1000 : 0; $('#tCur').textContent = fmtT(c); }
@@ -1879,6 +1904,9 @@ async function checkUpdate() {
 }
 async function applyUpdate() {
   if (!newVer || !audio.paused || loading || view.edit || dragging) return;
+  // a paused song in the background stays as it is: reloading then took the song off the lock
+  // screen and needed an extra tap to play again. The update waits until you open the app.
+  if (document.hidden && qi > -1) return;
   const a = document.activeElement;
   if (!document.hidden && a && /INPUT|TEXTAREA/.test(a.tagName)) return;
   try {
@@ -1891,7 +1919,7 @@ async function applyUpdate() {
 }
 setInterval(checkUpdate, 5 * 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); else applyUpdate(); });
-audio.addEventListener('pause', () => setTimeout(() => { if (audio.paused && document.hidden) applyUpdate(); }, 61000));
+
 
 /* ================= start ================= */
 (async () => {
