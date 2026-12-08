@@ -1276,34 +1276,23 @@ $('#queuePane').onclick = e => { const r = e.target.closest('[data-q]'); if (!r)
 audio.addEventListener('playing', () => { loading = false; updateNow(); });
 audio.addEventListener('waiting', () => { loading = true; updateNow(); });
 audio.addEventListener('pause', () => { pausedAt = Date.now(); updateNow(); });
-audio.addEventListener('play', () => { pausedAt = 0; volCtx?.resume().catch(() => {}); });
+audio.addEventListener('play', () => { pausedAt = 0; });
 /* ---- volume ----
-   Computers: the audio element's own volume. iPhone ignores that, so there the sound goes through a
-   Web Audio gain instead, set up only once you move the slider below 100%. */
-let volCtx = null, volGain = null;
+   Computers: the slider sets the audio element's own volume. iPhones and iPads don't let web apps
+   change the volume (the only way round it, sending the sound through Web Audio, is unreliable and
+   can stop the music when the screen locks), so there the slider is hidden: the phone's own volume
+   buttons set it. */
 // (iPhones and iPads may claim to take a volume and then ignore it, so they are recognised by name)
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const volNative = !isIOS && (() => { const v = audio.volume; try { audio.volume = 0.5; } catch {} const ok = audio.volume === 0.5; audio.volume = v; return ok; })();
-function volSetup() {   // must run inside a tap, or iPhone keeps the sound engine switched off
-  if (volNative || volGain) return volCtx?.resume().catch(() => {});
-  try {
-    volCtx = new (window.AudioContext || window.webkitAudioContext)();
-    volGain = volCtx.createGain(); volGain.gain.value = (+$('#vol').value / 100) ** 2;
-    volCtx.createMediaElementSource(audio).connect(volGain).connect(volCtx.destination);
-    volCtx.resume().catch(() => {});
-  } catch { volCtx = volGain = null; }
+function setVol(pct) { if (volNative) audio.volume = (pct / 100) ** 2; }   // (squared: feels even across the slider)
+if (volNative) {
+  $('#vol').value = localStorage.getItem('vol') || 100;
+  $('#vol').addEventListener('input', () => { localStorage.setItem('vol', $('#vol').value); setVol(+$('#vol').value); });
+  setVol(+$('#vol').value);
+} else {
+  $('.volrow').innerHTML = '<span class="muted" style="font-size:12px;width:100%;text-align:center">Use your phone\'s volume buttons</span>';
 }
-function setVol(pct) {
-  const g = (pct / 100) ** 2;   // feels even across the slider
-  if (volNative) { audio.volume = g; return; }
-  if (!volGain) { if (pct >= 100) return; volSetup(); if (!volGain) return; }
-  volGain.gain.value = g; if (volCtx.state !== 'running') volCtx.resume().catch(() => {});
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden && volCtx && !audio.paused) volCtx.resume().catch(() => {}); });
-$('#vol').value = localStorage.getItem('vol') || 100;
-$('#vol').addEventListener('pointerdown', volSetup); $('#vol').addEventListener('touchstart', volSetup, { passive: true });
-$('#vol').addEventListener('input', () => { localStorage.setItem('vol', $('#vol').value); setVol(+$('#vol').value); });
-if (+$('#vol').value < 100) { if (volNative) setVol(+$('#vol').value); else addEventListener('touchend', () => { volSetup(); setVol(+$('#vol').value); }, { once: true }); }   // iPhone needs a tap first
 /* ---- beat effects ----
    The PC works out each song's loudness and bass hits (kick drums, bass drops) once; here the artwork
    follows them: it swells with the loudness, and each bass hit punches as hard as it hits (a soft
