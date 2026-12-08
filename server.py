@@ -1245,6 +1245,24 @@ def tidy_storage():
     sheet music files not used lately, and the oldest pictures past the limit. Then the songs
     (prune_cache). Says in the log how much it freed."""
     freed, kept_back = 0, []
+    # Once (2.85): the PC's saved songs go. Before 2.80, an age-restricted song could be saved as
+    # someone else's version (a piano cover) and played as that from then on. They're only kept for
+    # quicker replays, and come back when played.
+    once = DATA / "cache_reset_285.txt"
+    if not once.exists():
+        for p in list(CACHE.iterdir()):
+            try:
+                if time.time() - p.stat().st_mtime > 120:     # (not one being downloaded right now)
+                    n = p.stat().st_size
+                    p.unlink()
+                    freed += n
+            except OSError:
+                pass
+        try:
+            STAND_FILE.unlink(missing_ok=True)
+            once.write_text("done")
+        except OSError:
+            pass
     old_log = DATA / "tunes.old.log"           # the log from before the last 5 MB (the current one stays)
     if old_log.exists():
         try:
