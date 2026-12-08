@@ -1480,6 +1480,11 @@ def has_cookies():
     if RATE_UNTIL[0]:
         RATE_UNTIL[0] = 0.0
         log("the account's rest is over: signed in to YouTube again")
+        try:
+            RATE_FILE.write_text("0")
+        except OSError:
+            pass
+        forget_stand_ins()
     return COOKIES.is_file() and COOKIES.stat().st_size > 100
 
 
@@ -1734,9 +1739,14 @@ def stand_ins(vid):
                 if r.get("videoId") and r["videoId"] != vid and r["videoId"] not in alts and got \
                         and (got in want or want in got) and same_artist:
                     alts.append(r["videoId"])
+                    TITLES[r["videoId"]] = f"{r.get('title') or ''} {' '.join(x.get('name') or '' for x in r.get('artists') or [])}"
         if alts:
             break
-    alts = alts[:4]
+    # Someone else's version (a piano cover, karaoke, a remix...) only if nothing else plays
+    def other_version(a):
+        t = TITLES.get(a, "")
+        return bool(COVER_RE.search(t)) and not any(COVER_RE.search(n[0] or "") for n in names)
+    alts = sorted(alts, key=other_version)[:4]
     ALTS[vid] = alts
     if not alts:
         NO_STAND[vid] = time.time()
@@ -1747,11 +1757,37 @@ def stand_ins(vid):
 
 
 ALTS: dict = {}           # age-restricted video -> other uploads of the same song to try
+TITLES: dict = {}         # those uploads' titles (and channels)
+COVER_RE = re.compile(r"\b(cover|piano|karaoke|instrumental|remix|sped up|slowed|nightcore|8d|reverb|"
+                      r"acoustic|live|tribute|lullaby|guitar|violin|orchestra|music box|8-bit|tutorial)\b", re.I)
 NO_STAND: dict = {}
 META: dict = {}           # vid -> (title, artist) as YouTube Music listed it (for stand_in)
 
 
 FAILED: dict = {}         # vid -> (when, error): a song YouTube just refused, not asked about again for a minute
+
+
+STAND_FILE = DATA / "stand_ins.txt"     # songs the PC has kept as another upload (see forget_stand_ins)
+
+
+def forget_stand_ins():
+    """Signed in again: age-restricted songs may play as themselves now. Forget the other uploads
+    picked while signed out, and the PC's copies of them, so the real one is tried first."""
+    try:
+        listed = STAND_FILE.read_text().split()
+        STAND_FILE.unlink()
+    except OSError:
+        listed = []
+    for vid in set(STAND_IN) | {v for v in listed if ID_RE.match(v)}:
+        for p in CACHE.glob(f"{vid}.*"):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        for k in [k for k in RESOLVED if k[0] == vid]:
+            RESOLVED.pop(k, None)
+        FAILED.pop(vid, None)
+    STAND_IN.clear(); ALTS.clear(); NO_STAND.clear()
 
 
 def resolve(vid, fmt):
@@ -1786,7 +1822,13 @@ def _resolve_or_stand_in(vid, fmt):
                     continue                         # age-restricted too: the next one
                 raise
             STAND_IN[vid] = alt
-            log(f"{vid}: playing it from {alt}")
+            try:
+                with open(STAND_FILE, "a") as f:
+                    f.write(vid + "\n")
+            except OSError:
+                pass
+            log(f"{vid}: playing it from {alt}" + (f" (someone else's version: {TITLES.get(alt, '').strip()[:80]})"
+                                                    if COVER_RE.search(TITLES.get(alt, "")) else ""))
             RESOLVED[(vid, fmt)] = hit
             return hit
         raise RuntimeError("YouTube only plays this one to accounts confirmed as adults, "
