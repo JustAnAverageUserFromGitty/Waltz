@@ -1419,14 +1419,14 @@ function pulseTick(now) {
       if (idx - at > 2 || scored) continue;          // too late to show
       if (s < 0.1 || now - lastImpact < 180) continue;    // (barely there: nothing)
       // as big as the hit: a soft bass note is a small nudge, only the biggest hits shake and flash
-      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, s * s * s); flash = Math.max(flash, 0.08 * s * s * s);
+      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, s * s * s); flash = Math.max(flash, 0.04 * s * s * s);
     }
     const acc = d.a || [];      // aggressive notes (forceful chords, slammed notes): an impact frame
     while (ap < acc.length && acc[ap][0] <= idx) {
       const [at, st] = acc[ap++], s = st / 99;
       if (idx - at > 2) continue;
-      if (now - lastImpact < 180) { flash = Math.max(flash, 0.22 * s * s); continue; }   // (together with a bass hit: one impact)
-      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, 1.2 * s * s); flash = Math.max(flash, 0.22 * s * s);
+      if (now - lastImpact < 180) { flash = Math.max(flash, 0.12 * s * s); continue; }   // (together with a bass hit: one impact)
+      lastImpact = now; kick = Math.max(kick, s); shake = Math.max(shake, 1.2 * s * s); flash = Math.max(flash, 0.12 * s * s);
     }
     const ticks = d.t || [];   // hi-hats: a light shimmer, no shake
     while (tp < ticks.length && ticks[tp][0] <= idx) {
@@ -1439,8 +1439,8 @@ function pulseTick(now) {
   const sx = shake * (Math.random() - 0.5) * 6, sy = shake * (Math.random() - 0.5) * 6;
   $('#fArt').style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${(1 + 0.02 * env + 0.035 * kick + 0.006 * tick).toFixed(4)})`;
   $('#mArt').style.transform = `scale(${(1 + 0.05 * kick).toFixed(3)})`;
-  $('#fGlow').style.opacity = (0.06 + 0.12 * env + 0.28 * kick + 0.08 * tick).toFixed(3);
-  $('#fFlash').style.opacity = Math.min(0.3, flash).toFixed(3);
+  $('#fGlow').style.opacity = (0.06 + 0.12 * env + 0.12 * kick + 0.05 * tick).toFixed(3);   // (the glow behind: a soft lift on hits, not a flash)
+  $('#fFlash').style.opacity = Math.min(0.14, flash).toFixed(3);
 }
 audio.addEventListener('playing', pulseWake); audio.addEventListener('pause', pulseWake);
 document.addEventListener('visibilitychange', pulseWake);
