@@ -535,6 +535,24 @@ def search_videos(q, limit=20):
     return out
 
 
+def squash(s):
+    return re.sub(r"[^a-z0-9]", "", simple(s or ""))
+
+
+def fits_search(results, q):
+    """True when some of the top results fit the search: its words in their title, artist or album
+    (spaces ignored, so "lalaland" fits "La La Land")."""
+    words = [squash(w) for w in q.split() if squash(w)]
+    if not words:
+        return True
+    for r in (results or [])[:6]:
+        text = squash(" ".join([r.get("title") or "", (r.get("album") or {}).get("name", "") if isinstance(r.get("album"), dict) else "",
+                                " ".join(a.get("name", "") for a in r.get("artists") or [])]))
+        if sum(w in text for w in words) >= max(1, (len(words) + 1) // 2):
+            return True
+    return False
+
+
 @app.get("/api/search")
 def search():
     q = request.args.get("q", "").strip()
@@ -551,11 +569,29 @@ def search():
     scored = pool.submit(search_videos, q + " score") if is_cl else None
     # ...and before those, the piece played by the well-known piano YouTubers (Rousseau and co.)
     pianod = pool.submit(search_videos, q + " piano") if is_cl else None
+    sugg = pool.submit(yt.get_search_suggestions, q)
     try:
         res = yt.search(q, filter="songs", limit=20)
     except Exception as e:
         res = None
         err = str(e)
+    # Typed differently from how the music is named ("lalaland" for La La Land, a misspelt name)?
+    # YouTube Music's own app quietly fixes that; this search doesn't. So when nothing found fits,
+    # search again with YouTube's own suggestion.
+    try:
+        better = next((x for x in sugg.result(timeout=3) if isinstance(x, str) and x.strip().lower() != q.strip().lower()), None)
+    except Exception:
+        better = None
+    respaced = bool(better) and squash(better) == squash(q)          # "lalaland" -> "la la land"
+    if res is not None and not is_cl and better and (respaced or not fits_search(res, q)):
+        if True:
+            try:
+                res2 = yt.search(better, filter="songs", limit=20)
+                if fits_search(res2, better):
+                    log(f"searched for {better!r} instead of {q!r}")
+                    q, res, vids = better, res2, pool.submit(search_videos, better)
+            except Exception:
+                pass
     took = {"songs": time.time() - t_start}
     out = [norm(r) for r in (res or []) if r.get("videoId")]
     if is_cl:
