@@ -45,8 +45,13 @@ PORT = int(os.environ.get("PORT", 8765))
 CACHE_GB = float(os.environ.get("CACHE_GB", 5))
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 FORMATS = {  # what the phone asks for -> (yt-dlp format, file ext, mime)
-    "opus": ("bestaudio[acodec=opus][ext=webm]/bestaudio[acodec=opus]", "webm", "audio/webm"),
-    "aac": ("bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]", "m4a", "audio/mp4"),
+    # A plain file first (protocol https): it can be fetched in pieces and played while it
+    # arrives. Only if there's none, YouTube's streaming playlist (HLS), which has to be fully
+    # downloaded by yt-dlp before it can play.
+    "opus": ("bestaudio[acodec=opus][ext=webm][protocol=https]/bestaudio[acodec=opus][protocol=https]/"
+             "bestaudio[acodec=opus][ext=webm]/bestaudio[acodec=opus]", "webm", "audio/webm"),
+    "aac": ("bestaudio[ext=m4a][protocol=https]/bestaudio[acodec^=mp4a][protocol=https]/"
+            "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]", "m4a", "audio/mp4"),
 }
 OFFICIAL = {"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}  # songs + official videos only
 
@@ -1058,11 +1063,17 @@ http = requests.Session()
 YT_PIECE = int(os.environ.get("WALTZ_YT_PIECE", 8 * 1024 * 1024))
 
 
+PLAYLIST_ONLY: dict = {}   # songs YouTube only offers as a streaming playlist, and since when
+QUICK_OFF = [0.0]   # until when the quick yt-dlp lookup is skipped (YouTube bot-checks it)
+
+
 def yt_open(url, headers, start, end=None):
     """Asks YouTube for the first piece from `start` (to `end` at most): the response, or None."""
     stop = start + YT_PIECE - 1 if end is None else min(end, start + YT_PIECE - 1)
     r = http.get(url, headers={**headers, "Range": f"bytes={start}-{stop}"}, stream=True, timeout=15)
     if r.status_code != 206 or "/" not in r.headers.get("Content-Range", ""):
+        log(f"YouTube answered bytes {start}-{stop} with {r.status_code} ({r.headers.get('Content-Type', '?')}, "
+            f"{r.headers.get('Content-Range') or r.headers.get('Content-Length') or 'no size'})")
         r.close()
         return None
     return r
@@ -1190,19 +1201,33 @@ def resolve(vid, fmt):
         hit = RESOLVED.get(key)
         if hit and time.time() - hit[0] < RESOLVE_TTL:
             return hit
+        if time.time() - PLAYLIST_ONLY.get(key, 0) < RESOLVE_TTL:
+            raise RuntimeError("only a streaming playlist")
         t0 = time.time()
         try:
+            if time.time() < QUICK_OFF[0]:
+                raise RuntimeError("skipped")
             info = ydl_info(fmt, True, f"https://music.youtube.com/watch?v={vid}")
         except Exception as e:
-            log(f"{vid}: yt-dlp couldn't find it the quick way ({time.time() - t0:.1f}s): {str(e)[:300]}")
+            if "not a bot" in str(e):     # YouTube won't take the quick way for now: don't waste time on it
+                QUICK_OFF[0] = time.time() + 3600
+                log(f"{vid}: YouTube asked the quick way to prove it's not a bot; using the full way for an hour")
+            elif str(e) != "skipped":
+                log(f"{vid}: yt-dlp couldn't find it the quick way ({time.time() - t0:.1f}s): {str(e)[:300]}")
             try:
                 info = ydl_info(fmt, False, f"https://music.youtube.com/watch?v={vid}")
             except Exception as e:
                 log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e)[:300]}")
                 raise
-        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s")
+        proto = info.get("protocol") or ""
+        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'})")
         if not info.get("url"):
             raise RuntimeError("no audio link")
+        if proto != "https":
+            PLAYLIST_ONLY[key] = time.time()
+            # a streaming playlist, not a file: it can't be passed through in pieces. Say so, so
+            # it goes straight to yt-dlp's download instead of failing a few times first.
+            raise RuntimeError(f"only a streaming playlist ({proto})")
         hit = (time.time(), info["url"], dict(info.get("http_headers") or {}))
         if len(RESOLVED) > 400:
             RESOLVED.clear()
