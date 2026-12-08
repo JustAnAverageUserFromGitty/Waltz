@@ -917,7 +917,11 @@ function renderResults() {
   const chFirst = chans.some(t => t.chan && named(t.chan)) && !songs.some(t => named(t.artist) || q.trim() === (t.title || '').toLowerCase());
   const chPart = chans.length ? `<h2 class="chhead">YouTube channels &amp; lyric videos</h2>` + rows(chans, 'searchc') : '';
   const songPart = songs.length ? (chFirst || scores.length || pianos.length ? `<h2 class="chhead">Songs</h2>` : '') + rows(songs, 'search') : '';
-  el.innerHTML = '<div style="height:10px"></div>' + ((scorePart + (chFirst ? chPart + songPart : songPart + chPart)) || '<div class="empty">No results</div>');
+  // Otherwise one list, in the PC's order (the most played / viewed first): songs and YouTube uploads
+  // together, so a song YouTube Music's song list leaves out (like an age-restricted one) is still on top.
+  const mixed = search.results.filter(t => t.kind !== 'score' && t.kind !== 'piano');
+  const body = scorePart + (chFirst ? chPart + songPart : rows(mixed, 'search'));
+  el.innerHTML = '<div style="height:10px"></div>' + (body || '<div class="empty">No results</div>');
 }
 function recentSearches() { try { return JSON.parse(localStorage.getItem('searches')) || []; } catch { return []; } }
 function rememberSearch(q) {
