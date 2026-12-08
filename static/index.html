@@ -1124,15 +1124,18 @@ let ready = null, preparing = '';   // the next song, already loaded and ready t
 function setMeta(t) {
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album || fromName, artwork: [{ src: artSrc(t) || '/icon.png', sizes: '544x544', type: 'image/jpeg' }] });
 }
-let tapT = 0, tapId = '', tapHow = '';   // when a song was asked for, to tell the PC how long it took to start
+let tapT = 0, tapId = '', tapHow = '', tapSteps = [];   // when a song was asked for, to tell the PC how long it took to start
+for (const ev of ['loadedmetadata', 'canplay']) audio.addEventListener(ev, () => {
+  if (tapT && queue[qi]?.id === tapId) tapSteps.push(`${ev === 'canplay' ? 'ready to play' : 'knew its length'} at ${((performance.now() - tapT) / 1000).toFixed(1)}s`);
+});
 audio.addEventListener('playing', () => {
   const t = queue[qi]; if (!tapT || !t || t.id !== tapId) return;
   const ms = Math.round(performance.now() - tapT); tapT = 0;
-  api('/api/started', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id, ms, how: tapHow }) }).catch(() => {});
+  api('/api/started', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id, ms, how: [tapHow, ...tapSteps].join(', ') }) }).catch(() => {});
 });
 async function load(retried, resume) {
   const t = queue[qi]; if (!t) return;
-  if (!retried && !resume) { tapT = performance.now(); tapId = t.id; tapHow = ready && ready.id === t.id ? 'ready' : saved.has(t.id) ? 'saved' : 'streamed'; }
+  if (!retried && !resume) { tapT = performance.now(); tapId = t.id; tapHow = ready && ready.id === t.id ? 'ready' : saved.has(t.id) ? 'saved' : 'streamed'; tapSteps = []; }
   if (!resume) resumeAt = 0;
   const token = ++loadToken; pendingResume = false;
   if (ready && ready.id === t.id && !retried && !resumeAt) {

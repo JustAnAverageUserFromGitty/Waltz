@@ -1175,6 +1175,7 @@ def fetch_head(vid, fmt):
     t0 = time.time()
     r = http.get(url, headers={**headers, "Range": f"bytes=0-{HEAD_BYTES - 1}"}, timeout=15)
     if r.status_code != 206 or "/" not in r.headers.get("Content-Range", ""):
+        log(f"couldn't get the start of {vid}: YouTube answered {r.status_code} after {time.time() - t0:.1f}s")
         raise RuntimeError("no range support")
     hit = (r.content, int(r.headers["Content-Range"].rsplit("/", 1)[1]), time.time())
     while len(HEADS) >= 80:
@@ -1190,7 +1191,7 @@ def started():
     b = request.get_json(silent=True) or {}
     vid, ms = str(b.get("id", ""))[:20], b.get("ms")
     if ID_RE.match(vid) and isinstance(ms, (int, float)):
-        log(f"{vid}: playing on the phone {ms / 1000:.1f}s after it was tapped ({str(b.get('how', ''))[:20]})")
+        log(f"{vid}: playing on the phone {ms / 1000:.1f}s after it was tapped ({str(b.get('how', ''))[:200]})")
     return jsonify(ok=True)
 
 
@@ -1405,6 +1406,25 @@ def done(vid):
 
 @app.get("/api/audio/<vid>")
 def audio(vid):
+    """Every ask from the phone for a song's sound, and how it was answered, goes in the log
+    (only the first few per song, so the log stays readable)."""
+    t0 = time.time()
+    request.environ["waltz.how"] = "?"
+    resp = _audio(vid)
+    n = AUDIO_ASKS[vid] = AUDIO_ASKS.get(vid, 0) + 1
+    if len(AUDIO_ASKS) > 200:
+        AUDIO_ASKS.clear()
+    if n <= 6:
+        status = getattr(resp, "status_code", None) or (resp[1] if isinstance(resp, tuple) else "?")
+        log(f"{vid}: phone asked for {request.headers.get('Range') or 'all of it'} -> {request.environ['waltz.how']}, "
+            f"answered in {time.time() - t0:.1f}s ({status})")
+    return resp
+
+
+AUDIO_ASKS: dict = {}
+
+
+def _audio(vid):
     last_audio[0] = time.time()
     fmt = request.args.get("f", "opus")
     if not ID_RE.match(vid) or fmt not in FORMATS:
@@ -1416,6 +1436,7 @@ def audio(vid):
     if not p and request.args.get("whole"):
         # streaming it broke off on the phone: get the whole file (yt-dlp if need be), then send it
         log(f"{vid}: getting the whole file first (streaming it didn't work)")
+        request.environ["waltz.how"] = "downloaded whole first (asked by the phone)"
         try:
             p = download(vid, fmt)
         except Exception as e:
@@ -1426,18 +1447,19 @@ def audio(vid):
         if head and time.time() - head[2] < RESOLVE_TTL:
             resp = serve_with_head(vid, fmt, head)        # the start is already here: instant
             if resp is not None:
+                request.environ["waltz.how"] = "from the start the PC had ready"
                 return resp
         # Not on the PC yet: pass YouTube's file straight through while it downloads,
         # so the song starts after the first few KB instead of after the whole file.
         try:
             resp = stream_through(vid, fmt)
             if resp is not None:
-                if not request.headers.get("Range", "").startswith("bytes=0-1"):
-                    log(f"started {vid} from YouTube in {time.time() - t0:.1f}s")
+                request.environ["waltz.how"] = "passed through from YouTube"
                 return resp
         except Exception as e:
             log(f"{vid}: couldn't stream it from YouTube: {e}")
         try:
+            request.environ["waltz.how"] = "downloaded whole first"
             p = download(vid, fmt)
         except Exception as e:
             log(f"{vid}: couldn't get it at all: {str(e)[:300]}")
@@ -1446,6 +1468,8 @@ def audio(vid):
         log(f"{vid}: couldn't get it at all (no file)")
         abort(502)
     os.utime(p)
+    if request.environ["waltz.how"] == "?":
+        request.environ["waltz.how"] = "from the PC's saved copy"
     return send_file(p, mimetype=FORMATS[fmt][2], conditional=True)
 
 
