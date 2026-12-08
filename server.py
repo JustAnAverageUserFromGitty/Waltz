@@ -526,16 +526,21 @@ def search_videos(q, limit=20):
         # "Artist - Song": the artist is whoever is named, the uploader is the channel
         if " - " in title:
             a, b = (x.strip() for x in title.split(" - ", 1))
+            if a and b and simple(b) == simple(channel) and simple(a) != simple(channel):
+                a, b = b, a                    # "Song - Artist" on the artist's own channel
             if a and b:
                 artist, title = a, b
                 if channel and simple(a) != simple(channel):
                     via = channel
         tags = (["Lyric video"] if lyric else ["Audio"] if kind == "audio" else []) + ([f"via {via}"] if via else [])
-        # official: the artist's own upload (their channel, VEVO, an official music video)
-        official = r.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" or bool(re.search(r"(- Topic|VEVO)$", t["artist"] or "")) \
-            or (not via and not lyric and not re.search(r"\b(cover|remix|sped up|slowed|nightcore|reverb|8d|karaoke|instrumental)\b", raw, re.I))
+        # official: certainly the artist's own (an official music video, their "- Topic" or VEVO channel)
+        official = r.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" or bool(re.search(r"(- Topic|VEVO)$", t["artist"] or ""))
+        # own: posted by the channel under its own name, no "Artist - Song" in the title and not someone
+        # else's version. (Could be a YouTuber's song, or just any video: search() decides.)
+        own = not via and not lyric and artist == channel \
+            and not re.search(r"\b(cover|remix|sped up|slowed|nightcore|reverb|8d|karaoke|instrumental)\b", raw, re.I)
         t.update(title=title, artist=artist, album=" · ".join(tags), channel=True, via=bool(via) or lyric, kind=kind,
-                 official=official, uploader=channel, raw=raw)
+                 official=official, own=own, uploader=channel, raw=raw)
         out.append(t)
     return out
 
@@ -556,6 +561,50 @@ def fits_search(results, q):
         if sum(w in text for w in words) >= max(1, (len(words) + 1) // 2):
             return True
     return False
+
+
+NOT_MUSIC = re.compile(r"\b(animatic|vent|how i|how to|reaction|reacts?|explained|tiktok|shorts?|vlog|podcast|interview|"
+                       r"tutorial|lesson|review|meme|episode|ep\.?\s?\d+|full movie|trailer|gameplay|speedrun|"
+                       r"documentary|stand-?up|comedy|skit|prank|story ?time|ted ?x?|talk|advice|tips|therapy)\b|#", re.I)
+
+
+def fix_order(t, songs):
+    """ "Song - Artist" titles read the wrong way round ("Imposter Syndrome - Sidney Gish"): when the
+    song results say which part is the artist, turn it back."""
+    artists = {simple(a) for x in songs for a in (x.get("artist") or "").split(",") if simple(a)}
+    pieces = {core(x["title"]) for x in songs}
+    up = simple(t.get("uploader"))
+    if up in artists and up != simple(t["artist"]) and core(t["artist"]) in pieces and simple(t["artist"]) not in artists:
+        # the artist's own channel: "Imposter Syndrome - live at home" -> "Imposter Syndrome (live at home)"
+        t["title"], t["artist"] = f"{t['artist']} ({t['title']})", t["uploader"]
+        t["album"] = " · ".join(x for x in (t.get("album") or "").split(" · ") if x and not x.startswith("via "))
+        return
+    if simple(t["title"]) in artists and core(t["artist"]) in pieces and simple(t["artist"]) not in artists:
+        t["title"], t["artist"] = t["artist"], t["title"]
+        tags = [x for x in (t.get("album") or "").split(" · ") if x and not x.startswith("via ")]
+        if t.get("uploader") and simple(t["uploader"]) != simple(t["artist"]):
+            tags.append(f"via {t['uploader']}")
+        t["album"] = " · ".join(tags)
+
+
+def upload_rank(t, songs, q=""):
+    """Where a YouTube upload goes among the others (lower first):
+    0  certainly the artist's: an official video, VEVO/Topic, or the channel of an artist in the song results
+    1  an upload of a song that's in the song results (lyric videos, audio uploads of it)
+    2  other music: lyric videos, "Artist - Song" uploads, YouTubers' own songs
+    3  doesn't look like music: talks, animatics, reactions, #shorts, videos under a minute"""
+    artists = {simple(a) for x in songs for a in (x.get("artist") or "").split(",") if simple(a)}
+    pieces = {core(x["title"]) for x in songs}
+    up = simple(t.get("uploader"))
+    if t["official"] or (up and (up in artists or (t.get("own") or simple(t["artist"]) == up) and up in squash(q))):
+        return 0                            # (or the channel that was searched for: "jschlatt christmas")
+    if NOT_MUSIC.search(t.get("raw") or "") or 0 < (t.get("duration") or 0) < 60:
+        return 3
+    if core(t["title"]) in pieces and (simple(t["artist"]) in artists or t["kind"] in ("lyric", "audio")):
+        return 1
+    if t["kind"] in ("lyric", "audio") or not t.get("own"):
+        return 2
+    return 2.5                              # a channel's own video, not known to be music
 
 
 @app.get("/api/search")
@@ -623,8 +672,9 @@ def search():
         if not t["via"] and (simple(t["title"]), simple(t["artist"])) in names:
             continue
         have.add(t["id"]); extra.append(t)
-    # the artists' own uploads first; then lyric videos and "official audio" uploads, music videos last
-    extra.sort(key=lambda t: (not t["official"], {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]]))
+    for t in extra:
+        fix_order(t, out)
+    extra.sort(key=lambda t: (upload_rank(t, out, q), {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]]))
     use_covers(extra, out)
     took["covers"] = time.time() - t_start
     out += extra
@@ -669,7 +719,9 @@ def search():
         ids = {t["id"] for t in top}
         out = top + [t for t in out if t["id"] not in ids]
     for t in out:
-        for k in ("raw", "uploader", "official"):
+        if t.get("channel"):
+            t["chan"] = t.get("uploader") or ""      # the channel's name (the phone: was a channel searched for?)
+        for k in ("raw", "uploader", "official", "own"):
             t.pop(k, None)
     parts = ", ".join(f"{k} at {v:.1f}s" for k, v in took.items())
     log(f"search took {time.time() - t_start:.1f}s ({len(out)} results{', classical' if is_cl else ''}; {parts})")

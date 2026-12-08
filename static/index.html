@@ -866,7 +866,9 @@ function renderResults() {
     (scores.length ? `<h2 class="chhead">With the sheet music</h2>` + rows(scores, 'searchs') : '');
   // Searched for a channel by name (e.g. "jschlatt christmas")? Show its uploads first.
   const q = search.q.toLowerCase(), named = a => a && q.includes(a.toLowerCase().split(',')[0].trim());
-  const chFirst = chans.some(t => named(t.artist)) && !songs.some(t => named(t.artist));
+  // (a channel named in the search, not just a video whose title is what was typed, and not when
+  // a song of that name is in the results: "imposter syndrome" is a song, not a channel)
+  const chFirst = chans.some(t => t.chan && named(t.chan)) && !songs.some(t => named(t.artist) || q.trim() === (t.title || '').toLowerCase());
   const chPart = chans.length ? `<h2 class="chhead">YouTube channels &amp; lyric videos</h2>` + rows(chans, 'searchc') : '';
   const songPart = songs.length ? (chFirst || scores.length || pianos.length ? `<h2 class="chhead">Songs</h2>` : '') + rows(songs, 'search') : '';
   el.innerHTML = '<div style="height:10px"></div>' + ((scorePart + (chFirst ? chPart + songPart : songPart + chPart)) || '<div class="empty">No results</div>');
