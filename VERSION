@@ -1,2 +1,2 @@
-2.42
-Songs are got ready one at a time, every 10 seconds at most
+2.43
+When YouTube refuses a song, the yt-dlp that found it downloads it (no second lookup)

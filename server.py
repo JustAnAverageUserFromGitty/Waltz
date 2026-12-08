@@ -1122,6 +1122,7 @@ QUICK_OFF = [0.0]   # until when the quick yt-dlp lookup is skipped (YouTube bot
 
 
 URL_YDL: dict = {}      # audio link -> the yt-dlp that found it
+URL_INFO: dict = {}     # audio link -> yt-dlp's details for it (to let that yt-dlp download it, see download)
 DIRECT_REFUSED: dict = {}   # audio links YouTube refused to hand to Waltz directly
 
 
@@ -1285,9 +1286,12 @@ def ydl_info(fmt, fast, url):
     """yt-dlp's details for a link, from a warm yt-dlp if one is free."""
     fast = fast or ("po" if POT_UP[0] else False)      # the full way also asks as the apps that use PO tokens
     key = (fmt, fast)
+    # Only the quick way reuses a warm yt-dlp. The full way starts afresh each time: its links
+    # come with a PO token for that one lookup, and links from a reused yt-dlp were refused (403).
+    reuse = fast is True
     with _ydl_lock:
         free = _ydl_free.setdefault(key, [])
-        y = free.pop() if free else None
+        y = free.pop() if free and reuse else None
     if y is None:
         y = _new_ydl(fmt, fast)
     try:
@@ -1296,11 +1300,14 @@ def ydl_info(fmt, fast, url):
         if isinstance(info, dict) and info.get("url"):
             if len(URL_YDL) > 400:
                 URL_YDL.clear()
+            if len(URL_INFO) > 400:
+                URL_INFO.clear()
             URL_YDL[info["url"]] = y          # the yt-dlp that found it can also fetch it (see yt_open)
+            URL_INFO[info["url"]] = info
         return info
     finally:
         with _ydl_lock:
-            if len(_ydl_free[key]) < 6:
+            if reuse and len(_ydl_free[key]) < 6:
                 _ydl_free[key].append(y)
 
 
@@ -1613,6 +1620,29 @@ def fix_cached_m4a(p):
         _checked_m4a[p] = p.stat().st_mtime
 
 
+def _download_same_ydl(vid, fmt, url):
+    """YouTube refused Waltz's own fetch: have the yt-dlp that found the link download it, the
+    way yt-dlp downloads songs itself, with no second lookup (that alone took 2 to 3 seconds)."""
+    y, info = URL_YDL.get(url), URL_INFO.get(url)
+    if y is None or info is None:
+        return False
+    _, ext, _ = FORMATS[fmt]
+    out = CACHE / f"{vid}.dl.{info.get('ext') or ext}"
+    t0 = time.time()
+    try:
+        y.dl(str(out), dict(info))
+    except Exception as e:
+        log(f"{vid}: yt-dlp couldn't download the link it found either ({time.time() - t0:.1f}s): {str(e)[:200]}")
+        out.unlink(missing_ok=True)
+        return False
+    if not out.exists() or out.stat().st_size < 10000:
+        out.unlink(missing_ok=True)
+        return False
+    fix_m4a(out, CACHE / f"{vid}.{ext}")
+    log(f"{vid}: downloaded by the yt-dlp that found it in {time.time() - t0:.1f}s")
+    return True
+
+
 def _download_ytdlp(vid, fmt):
     """The old, always-works way: let yt-dlp do everything."""
     fmt_str, ext, _ = FORMATS[fmt]
@@ -1637,10 +1667,14 @@ def download(vid, fmt):
         if p:
             return p
         tmp = CACHE / f"{vid}.{ext}.part"
+        url = None
         try:   # fast way: fetch the file straight from the link we already know
             _, url, headers = resolve(vid, fmt)
             first = yt_open(url, headers, 0)
             if first is None:
+                if url in DIRECT_REFUSED and _download_same_ydl(vid, fmt, url):
+                    prune_cache()
+                    return cached(vid, ext)
                 raise RuntimeError("no song file")
             want = yt_total(first)
             with open(tmp, "wb") as f:
@@ -1654,7 +1688,13 @@ def download(vid, fmt):
             log(f"{vid}: fast download failed ({e}), using yt-dlp")
             tmp.unlink(missing_ok=True)
             RESOLVED.pop((vid, fmt), None)
-            _download_ytdlp(vid, fmt)
+            t0 = time.time()
+            try:
+                _download_ytdlp(vid, fmt)
+            except Exception as e2:
+                log(f"{vid}: yt-dlp's own download failed too ({time.time() - t0:.1f}s): {str(e2)[:300]}")
+                raise
+            log(f"{vid}: yt-dlp downloaded it in {time.time() - t0:.1f}s")
         prune_cache()
         return cached(vid, ext)
 
