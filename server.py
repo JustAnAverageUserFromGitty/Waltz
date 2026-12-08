@@ -158,6 +158,11 @@ def login():
 
 
 @app.before_request
+def foreground_request():
+    _tl.bg = False                       # (a request thread may have served a background one before)
+
+
+@app.before_request
 def require_login():
     p = request.path
     if not p.startswith("/api/") or p in ("/api/login", "/api/ping", "/api/control/restart", "/api/control/update"):
@@ -1556,8 +1561,24 @@ COOKIES = DATA / "youtube_cookies.txt"
 _cookie_note = [None]
 
 
+# The account is used only for songs you ask for. What Waltz gets ready by itself (the next song, top
+# search results, smart downloads) is looked up signed out: that's most lookups, and YouTube limits
+# how many one account makes, so the account stays well clear of that limit.
+_tl = threading.local()
+
+
+def in_background():
+    return getattr(_tl, "bg", False)
+
+
+def background_thread():
+    _tl.bg = True
+
+
 def has_cookies():
     """Signed in to YouTube (and the account isn't resting after YouTube rate-limited it)."""
+    if in_background():
+        return False
     if time.time() < RATE_UNTIL[0]:
         return False
     if RATE_UNTIL[0]:
@@ -1633,7 +1654,7 @@ def full_url(vid):
 
 def with_cookies(opts):
     have = has_cookies()
-    if have != _cookie_note[0]:
+    if have != _cookie_note[0] and not in_background():
         _cookie_note[0] = have
         log("YouTube account: signed in with data\\youtube_cookies.txt" if have else
             f"YouTube account: resting until {time.strftime('%H:%M', time.localtime(RATE_UNTIL[0]))} "
@@ -1756,6 +1777,7 @@ search_pool = ThreadPoolExecutor(max_workers=3)
 
 
 def _ready_now(vid, fmt):
+    background_thread()
     try:
         download(vid, fmt)
     except Exception as e:
@@ -2344,6 +2366,7 @@ def queue_prefetch(ids, fmt="opus"):
 
 
 def pf_worker():
+    background_thread()
     while True:
         vid, fmt = pf_queue.get()
         wait_for_foreground()
@@ -2450,6 +2473,7 @@ def queue_resolve(ids, fmt="opus"):
 
 
 def rs_worker():
+    background_thread()
     while True:
         vid, fmt = rs_queue.get()
         wait_for_foreground()
@@ -2546,6 +2570,7 @@ def _audio(vid):
         abort(404)
     p = cached(vid, FORMATS[fmt][1])
     if not p and request.args.get("next"):
+        _tl.bg = True                    # (looked up signed out, see in_background)
         pace_background(budget=False)    # the phone getting the next song ready: the slow lane
         p = cached(vid, FORMATS[fmt][1])
     elif not p:
