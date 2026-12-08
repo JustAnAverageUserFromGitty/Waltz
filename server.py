@@ -1493,6 +1493,10 @@ def _new_ydl(fmt, fast):
         if has_cookies() and SKIP_PAGE[0]:
             # the TV app needs nothing from YouTube's watch page (about 1 MB): one request less
             opts["extractor_args"]["youtube"]["player_skip"] = ["webpage", "initial_data"]
+            # the TV app's songs play without a PO token, and one can't be made without the watch
+            # page anyway ("Missing required Data Sync ID"): don't try
+            if first_clients() == ["tv_downgraded"]:
+                opts["extractor_args"]["youtube"]["fetch_pot"] = ["never"]
     elif fast == "po_all":
         opts["extractor_args"] = {"youtube": {"player_client": PO_CLIENTS}}
     if fast is not True:
