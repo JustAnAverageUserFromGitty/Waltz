@@ -1153,8 +1153,11 @@ def log(msg):
     print(line, flush=True)
 
 
-@app.get("/api/log")
+@app.route("/api/log", methods=["GET", "DELETE"])
 def pc_log():
+    if request.method == "DELETE":      # clears what the app shows (the log file on the PC stays)
+        LOG_TAIL.clear()
+        return jsonify(ok=True)
     return jsonify(lines=list(LOG_TAIL), version=version_info()[0])
 
 

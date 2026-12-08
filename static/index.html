@@ -1056,6 +1056,7 @@ async function showPcLog() {
   const text = `Waltz ${d.version}\n` + (d.lines.slice(-120).join('\n') || '(nothing yet)');
   sheetOpts(`<div class="hdr" style="display:block"><b>PC log</b><pre style="margin:10px 0 0;max-height:58vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.4;user-select:text;-webkit-user-select:text">${esc(text)}</pre></div>`, [
     ['⧉', 'Copy', () => navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast("Couldn't copy: press and hold the text instead"))],
+    ['✕', 'Clear', () => api('/api/log', { method: 'DELETE' }).then(() => toast('Log cleared'), () => toast("Couldn't reach your PC"))],
   ]);
   setTimeout(() => { const pre = document.querySelector('#sheet pre'); if (pre) pre.scrollTop = pre.scrollHeight; }, 50);
 }
