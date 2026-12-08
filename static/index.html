@@ -424,6 +424,10 @@ const artSrc = t => imgURL.get(t.id + ':art') || artURL(t);
 const artFetch = t => t.art ? '/api/art?u=' + encodeURIComponent(t.art) : null;
 
 /* ================= audio format ================= */
+// (Waltz 2.74 and older gave up on Opus after a single failure: give it another go)
+if (localStorage.getItem('opusTest') === 'failed later' && !localStorage.getItem('opusAgain')) {
+  localStorage.setItem('opusAgain', '1'); localStorage.setItem('opusTest', 'yes'); localStorage.setItem('fmt', 'opus');
+}
 let fmt = localStorage.getItem('fmt') || ($('#audio').canPlayType('audio/webm; codecs="opus"') ? 'opus' : 'aac');
 function setFmt(f) { fmt = f; localStorage.setItem('fmt', f); }
 const pcNote = msg => fetch('/api/note', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msg }) }).catch(() => {});
@@ -432,7 +436,11 @@ const pcNote = msg => fetch('/api/note', { method: 'POST', credentials: 'same-or
    tap), a half-second silent Opus clip is played on a separate, muted player. If it plays, Waltz
    switches to Opus; if not, it stays on AAC. (If an Opus song still fails later, it goes back to
    AAC by itself, for good.) */
-let opusTried = false;
+let opusTried = false, backToOpus = false;
+function opusFailed(id) {   // true once Opus has failed on 3 different songs
+  const ids = JSON.parse(localStorage.getItem('opusFails') || '[]').filter(x => x !== id).concat(id).slice(-3);
+  localStorage.setItem('opusFails', JSON.stringify(ids)); return ids.length >= 3;
+}
 function opusTest() {
   const st = localStorage.getItem('opusTest');
   if (opusTried || fmt !== 'aac' || (st && st !== 'trying')) return;
@@ -1330,7 +1338,10 @@ function unlockAudio() {
   unlocked = true;
   try { audio.src = SILENCE; audio.play().catch(() => {}); } catch {}
 }
-audio.addEventListener('playing', () => { unlocked = true; holdOff(); });
+audio.addEventListener('playing', () => {
+  unlocked = true; holdOff();
+  if (backToOpus) { backToOpus = false; setFmt('opus'); }      // that one song played as AAC: back to Opus
+});
 /* While a song loads from the PC (YouTube holds it back ~5 s), nothing plays yet, and iOS freezes a
    web app that isn't playing as soon as you switch to another app: the song only went on loading
    once you came back. So a second, silent player keeps playing meanwhile (started right in the tap,
@@ -1693,7 +1704,14 @@ audio.addEventListener('error', async () => {
   // format error: a stream that breaks off partway is the connection, not the format.)
   const fmtErr = audio.error && (audio.error.code === 4 || (audio.error.code === 3 && audio.currentTime < 1));
   if (audio.dataset.fmt === 'opus' && !audio.dataset.retried && fmtErr) {
-    if (localStorage.getItem('opusTest') === 'yes') { localStorage.setItem('opusTest', 'failed later'); pcNote(`an Opus song wouldn't play (error ${audio.error.code}): back to AAC for good`); }
+    // This iPhone played Opus before: one failure is more likely a slow start (iOS gives up on a song
+    // that takes too long to arrive, with the same error) than the format. Play this one as AAC, and
+    // only stay on AAC once Opus has failed on 3 different songs.
+    if (localStorage.getItem('opusTest') === 'yes' && !opusFailed(t.id)) {
+      pcNote(`an Opus song wouldn't play (error ${audio.error.code}): playing this one as AAC`);
+      setFmt('aac'); backToOpus = true; return load(true);
+    }
+    if (localStorage.getItem('opusTest') === 'yes') { localStorage.setItem('opusTest', 'failed later'); pcNote(`Opus songs wouldn't play 3 times (error ${audio.error.code}): back to AAC for good`); }
     setFmt('aac'); if (!audio.dataset.stream) await removeDownload(t.id); return load(true);
   }
   if (playWhole(t)) return;

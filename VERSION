@@ -1,2 +1,2 @@
-2.74
-No retry storms; the account rests if YouTube rate-limits it
+2.75
+Opus stays on after a single slow song (and comes back if it was turned off)
