@@ -1413,6 +1413,15 @@ def fetch_head(vid, fmt):
     return hit
 
 
+@app.post("/api/note")
+def phone_note():
+    """Something the phone found out, for the PC log (e.g. which audio format it can play)."""
+    msg = str((request.get_json(silent=True) or {}).get("msg", ""))[:300]
+    if msg:
+        log(f"phone: {msg}")
+    return jsonify(ok=True)
+
+
 @app.post("/api/started")
 def started():
     """The phone says how long a song took to start playing after it was tapped."""
@@ -1903,7 +1912,13 @@ def prefetch():
     if body.get("now") and ids and fmt in FORMATS and ID_RE.match(ids[0]):
         # a finger just touched this song: find its link right away, ahead of the queue
         foreground()
-        job = (lambda: _quiet(download, ids[0], fmt)) if fmt == "aac" else (lambda: _quiet(fetch_head, ids[0], fmt))
+        def job(vid=ids[0]):
+            if fmt == "aac":
+                return _quiet(download, vid, fmt)
+            try:
+                fetch_head(vid, fmt)
+            except Exception:
+                keep_copy(vid, fmt)        # YouTube refused the start: have yt-dlp get it, ready to send as it grows
         threading.Thread(target=job, daemon=True).start()
         return jsonify(ok=True)
     if body.get("links"):
@@ -1997,7 +2012,8 @@ def _audio(vid):
         try:
             resp = stream_through(vid, fmt)
             if resp is not None:
-                request.environ["waltz.how"] = "passed through from YouTube"
+                if request.environ.get("waltz.how", "?") == "?":
+                    request.environ["waltz.how"] = "passed through from YouTube"
                 return resp
         except Exception as e:
             log(f"{vid}: couldn't stream it from YouTube: {e}")
@@ -2475,6 +2491,49 @@ def serve_with_head(vid, fmt, head):
     return Response(stream_with_context(body()), status=206 if partial else 200, headers=out, mimetype=FORMATS[fmt][2])
 
 
+def stream_growing(vid, fmt, url, m, start, want):
+    """YouTube refused Waltz's own fetch, so yt-dlp is downloading the song (keep_copy started
+    it). Send the phone the file as it grows, instead of waiting for all of it: an Opus song
+    starts as soon as its first second is on the PC. (Not AAC: an iPhone needs that re-packed.)"""
+    info = URL_INFO.get(url) or {}
+    total = info.get("filesize")
+    if not total:
+        return None
+    ext = FORMATS[fmt][1]
+    out = CACHE / f"{vid}.dl.{info.get('ext') or ext}"
+    places = [Path(str(out) + ".part"), out, CACHE / f"{vid}.{ext}"]   # where the bytes are, in order
+    end = min(want if want is not None else total - 1, total - 1)
+    if start > end:
+        return None
+    hdr = {"Accept-Ranges": "bytes", "Cache-Control": "no-store", "Content-Length": str(end - start + 1)}
+    if m:
+        hdr["Content-Range"] = f"bytes {start}-{end}/{total}"
+    log(f"{vid}: sending it to the phone while yt-dlp downloads it (bytes {start}-{end})")
+
+    def body():
+        pos, last_growth = start, time.time()
+        while pos <= end:
+            got = b""
+            for p in places:
+                try:
+                    with open(p, "rb") as f:
+                        f.seek(pos)
+                        got = f.read(min(256 * 1024, end + 1 - pos))
+                    break
+                except OSError:
+                    continue
+            if got:
+                pos += len(got)
+                last_growth = time.time()
+                yield got
+            elif time.time() - last_growth > 30:
+                log(f"{vid}: the download stopped growing at byte {pos}; giving up on this stream")
+                return
+            else:
+                time.sleep(0.1)
+    return Response(stream_with_context(body()), status=206 if m else 200, headers=hdr, mimetype=FORMATS[fmt][2])
+
+
 def stream_through(vid, fmt):
     """YouTube's file passed straight through to the phone (the part it asks for), piece by piece."""
     _, url, headers = resolve(vid, fmt)
@@ -2486,6 +2545,11 @@ def stream_through(vid, fmt):
     want = int(m.group(2)) if m and m.group(2) else None
     up = yt_open(url, headers, start, want)
     if up is None:
+        if fmt == "opus" and url in DIRECT_REFUSED:
+            resp = stream_growing(vid, fmt, url, m, start, want)
+            if resp is not None:
+                request.environ["waltz.how"] = "sent while yt-dlp downloads it"
+                return resp
         RESOLVED.pop((vid, fmt), None)
         return None
     total = yt_total(up)

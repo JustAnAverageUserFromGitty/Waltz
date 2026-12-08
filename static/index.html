@@ -426,6 +426,37 @@ const artFetch = t => t.art ? '/api/art?u=' + encodeURIComponent(t.art) : null;
 /* ================= audio format ================= */
 let fmt = localStorage.getItem('fmt') || ($('#audio').canPlayType('audio/webm; codecs="opus"') ? 'opus' : 'aac');
 function setFmt(f) { fmt = f; localStorage.setItem('fmt', f); }
+const pcNote = msg => fetch('/api/note', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msg }) }).catch(() => {});
+/* Can this iPhone play Opus after all? Opus songs start after their first second arrives; AAC
+   ones only once the PC has the whole song. So once, at your first tap (iOS only plays sound from a
+   tap), a half-second silent Opus clip is played on a separate, muted player. If it plays, Waltz
+   switches to Opus; if not, it stays on AAC. (If an Opus song still fails later, it goes back to
+   AAC by itself, for good.) */
+let opusTried = false;
+function opusTest() {
+  const st = localStorage.getItem('opusTest');
+  if (opusTried || fmt !== 'aac' || (st && st !== 'trying')) return;
+  opusTried = true;
+  localStorage.setItem('opusTest', 'trying');
+  const a = new Audio(); a.muted = true; a.playsInline = true;
+  let done = false;
+  const finish = (ok, why) => {
+    if (done) return; done = true; clearTimeout(timer);
+    try { a.pause(); a.removeAttribute('src'); a.load(); } catch {}
+    localStorage.setItem('opusTest', ok ? 'yes' : 'no');
+    if (ok && fmt === 'aac') setFmt('opus');
+    pcNote(ok ? 'this iPhone can play Opus: switching to it (new songs can start before the PC has all of them)'
+              : `this iPhone can't play Opus (${why}): staying on AAC`);
+  };
+  const timer = setTimeout(() => finish(false, 'no sound within 4 seconds'), 4000);
+  a.addEventListener('timeupdate', () => { if (a.currentTime > 0.05) finish(true); });
+  a.addEventListener('ended', () => finish(a.currentTime > 0.05, 'it ended without playing'));
+  a.addEventListener('error', () => finish(false, 'error ' + (a.error && a.error.code)));
+  a.src = 'data:audio/webm;codecs=opus;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAK9EU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggFMTbuMU6uEHFO7a1OsggKn7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjMuMS4xMDJXQYxMYXZmNjMuMS4xMDJEiYhAgBAAAAAAABZUrmvxrgEAAAAAAABo14EBc8WI2AOLUz+o+wqcgQAitZyDdW5kiIEAhoZBX09QVVNWqoNjLqBWu4QExLQAg4ECI+ODhAExLQDhkZ+BAbWIQOdwAAAAAABiZIEQVe6BAGOik09wdXNIZWFkAQE4AYC7AAAAAAASVMNn13Nzn2PAgGfImUWjh0VOQ09ERVJEh4xMYXZmNjMuMS4xMDJzc7JjwItjxYjYA4tTP6j7CmfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDAuNTE0MDAwMDAwAB9DtnVA+eeBB6OHgQAAgPj//qOHgQAUgPj//qOHgQAogPj//qOHgQA8gPj//qOHgQBQgPj//qOHgQBkgPj//qOHgQB4gPj//qOHgQCMgPj//qOHgQCggPj//qOHgQC0gPj//qOHgQDIgPj//qOHgQDcgPj//qOHgQDwgPj//qOHgQEEgPj//qOHgQEYgPj//qOHgQEsgPj//qOHgQFAgPj//qOHgQFUgPj//qOHgQFogPj//qOHgQF8gPj//qOHgQGQgPj//qOHgQGkgPj//qOHgQG4gPj//qOHgQHMgPj//qOHgQHggPj//qCToYeBAfQA+P/+m4EHdaKEAM3+YBxTu2uRu4+zgQe3iveBAfGCAajwgQM=';
+  a.play().catch(e => finish(false, e && e.name || 'play refused'));
+}
+document.addEventListener('pointerup', opusTest, { capture: true });
+document.addEventListener('touchend', opusTest, { capture: true });
 function warmLinks(tracks) {   // have the PC find these songs' audio links now, so tapping one starts fast
   const ids = tracks.filter(t => t && !saved.has(t.id)).map(t => t.id).slice(0, 3);   // a few: the PC gets them one at a time
   if (ids.length && canStream()) fetch('/api/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, f: fmt, links: 1 }) }).catch(() => {});
@@ -1631,6 +1662,7 @@ audio.addEventListener('error', async () => {
   // format error: a stream that breaks off partway is the connection, not the format.)
   const fmtErr = audio.error && (audio.error.code === 4 || (audio.error.code === 3 && audio.currentTime < 1));
   if (audio.dataset.fmt === 'opus' && !audio.dataset.retried && fmtErr) {
+    if (localStorage.getItem('opusTest') === 'yes') { localStorage.setItem('opusTest', 'failed later'); pcNote(`an Opus song wouldn't play (error ${audio.error.code}): back to AAC for good`); }
     setFmt('aac'); if (!audio.dataset.stream) await removeDownload(t.id); return load(true);
   }
   if (playWhole(t)) return;
