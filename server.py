@@ -1402,7 +1402,7 @@ def resolve(vid, fmt):
                 info = ydl_info(fmt, False, f"https://music.youtube.com/watch?v={vid}")
             except Exception as e:
                 if not POT_UP[0]:
-                    log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e)[:300]}")
+                    log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s, no PO token helper yet): {str(e)[:300]}")
                     raise
                 # the mobile site alone didn't work: ask as all of yt-dlp's apps
                 log(f"{vid}: the mobile site way didn't work ({time.time() - t0:.1f}s): {str(e)[:150]}")
@@ -1413,7 +1413,8 @@ def resolve(vid, fmt):
                     log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e2)[:300]}")
                     raise
         proto = info.get("protocol") or ""
-        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'}, the {way} way)")
+        pot = "" if way == "quick" else (", with a PO token" if POT_UP[0] else ", no PO token helper yet")
+        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'}, the {way} way{pot})")
         if not info.get("url"):
             raise RuntimeError("no audio link")
         if proto != "https":
