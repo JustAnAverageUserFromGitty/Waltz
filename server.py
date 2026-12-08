@@ -440,7 +440,19 @@ def norm(t, video_id=None):
             "artist": artists, "album": album,
             "duration": t.get("duration_seconds") or secs(t.get("length")),
             "art": big_art(t.get("thumbnails") or t.get("thumbnail")),
-            "video": vid}
+            "video": vid, "views": count(t.get("views"))}
+
+
+def count(text):
+    """YouTube's play/view count ("1.2B", "345M", "12K", "4,505") as a number; 0 when unknown."""
+    m = re.match(r"([\d.,]+)\s*([KMB]?)", (text or "").strip(), re.I)
+    if not m:
+        return 0
+    try:
+        n = float(m.group(1).replace(",", ""))
+    except ValueError:
+        return 0
+    return int(n * {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[m.group(2).upper()])
 
 
 JUNK = re.compile(r"\s*[\(\[][^\)\]]*\b(official|audio|video|lyrics?|visuali[sz]er|music video|hd|hq|4k)\b[^\)\]]*[\)\]]", re.I)
@@ -550,6 +562,12 @@ def squash(s):
     return re.sub(r"[^a-z0-9]", "", simple(s or ""))
 
 
+def fit_words(t, q):
+    """How many of the searched words a song (as norm() gives it) has in its title, artist or album."""
+    text = squash(" ".join([t.get("title") or "", t.get("artist") or "", t.get("album") or ""]))
+    return sum(squash(w) in text for w in q.split() if squash(w))
+
+
 def fits_search(results, q):
     """True when some of the top results fit the search: its words in their title, artist or album
     (spaces ignored, so "lalaland" fits "La La Land")."""
@@ -651,6 +669,10 @@ def search():
     out = [norm(r) for r in (res or []) if r.get("videoId")]
     if is_cl:
         out = classical.rank(out, q)      # the right piece, well-known performers, no "music for sleep"
+    else:
+        # The most played first, among the songs that fit the search best (so other songs by the
+        # artist, or a cover that leaves out the artist you typed, stay below). YouTube's order breaks ties.
+        out.sort(key=lambda t: (-fit_words(t, q), -t["views"]))
     try:
         more = vids.result(timeout=12)
     except Exception:
@@ -675,7 +697,7 @@ def search():
         have.add(t["id"]); extra.append(t)
     for t in extra:
         fix_order(t, out)
-    extra.sort(key=lambda t: (upload_rank(t, out, q), {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]]))
+    extra.sort(key=lambda t: (upload_rank(t, out, q), {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]], -t["views"]))
     use_covers(extra, out)
     took["covers"] = time.time() - t_start
     out += extra
@@ -722,7 +744,7 @@ def search():
     for t in out:
         if t.get("channel"):
             t["chan"] = t.get("uploader") or ""      # the channel's name (the phone: was a channel searched for?)
-        for k in ("raw", "uploader", "official", "own"):
+        for k in ("raw", "uploader", "official", "own", "views"):
             t.pop(k, None)
     parts = ", ".join(f"{k} at {v:.1f}s" for k, v in took.items())
     log(f"search took {time.time() - t_start:.1f}s ({len(out)} results{', classical' if is_cl else ''}; {parts})")
