@@ -707,9 +707,11 @@ def search():
     if web:
         try:
             seen = {t["id"] for t in more}
-            more += [t for t in web.result(timeout=max(1, 6 - (time.time() - t_start))) if t["id"] not in seen]
+            got = web.result(timeout=max(2, 8 - (time.time() - t_start)))
+            took[f"regular YouTube ({len(got)})"] = time.time() - t_start
+            more += [t for t in got if t["id"] not in seen]
         except Exception as e:
-            log(f"regular YouTube search didn't work this time: {str(e)[:150]}")
+            log(f"regular YouTube search didn't work this time: {type(e).__name__} {str(e)[:150]}")
     took["videos"] = time.time() - t_start
     if res is None and not more:
         return jsonify(error=err), 502
