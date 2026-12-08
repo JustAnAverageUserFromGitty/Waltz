@@ -3258,34 +3258,50 @@ def _check_update(repo):
     return any(not c.startswith("static/") for c in changed)
 
 
-@app.post("/api/control/update")
-def control_update():
-    """Waltz Control's "Update now": check GitHub right away. Only the PC itself can do this."""
-    if not hmac.compare_digest(request.headers.get("X-Tunes-Key", ""), CONTROL_KEY):
-        abort(403)
+def update_now():
+    """Check GitHub right away, install what's new and restart into it if needed.
+    Gives (state, message): state is "off", "error", "latest", "page" (only the phone's page
+    changed) or "restarting"."""
     repo = update_repo()
     if not repo:
-        return Response("  Automatic updates are off (service\\update_from.txt is missing).\n", mimetype="text/plain")
+        return "off", "Automatic updates are off (service\\update_from.txt is missing)."
     before = version_info()[0]
     try:
         restart = check_update(repo)
     except Exception as e:
-        return Response(f"  Couldn't reach GitHub: {e}\n  Waltz keeps running as it is. Try again in a minute.\n", mimetype="text/plain")
+        return "error", f"Couldn't reach GitHub: {e}. Waltz keeps running as it is. Try again in a minute."
     name, notes = version_info()
     if not last_changed and name != RUNNING_VERSION:
         # already downloaded by the automatic check, still waiting for a quiet moment to restart
+        log(f"restarting into Waltz {name}, as asked")
         threading.Timer(1, lambda: os._exit(0)).start()
-        return Response(f"  Waltz {name} was already downloaded (running: {RUNNING_VERSION}).\n"
-                        f"  Restarting Waltz to finish, about 20 seconds...\n", mimetype="text/plain")
+        return "restarting", f"Waltz {name} was already downloaded (running: {RUNNING_VERSION}). Restarting Waltz to finish, about 20 seconds..."
     if not last_changed:
-        return Response(f"  You already have the newest version: Waltz {name}.\n", mimetype="text/plain")
-    msg = f"  Installed Waltz {name}" + (f" (was {before})" if before != name else "") + ".\n"
+        return "latest", f"You already have the newest version: Waltz {name}."
+    msg = f"Installed Waltz {name}" + (f" (was {before})" if before != name else "") + "."
     if notes:
-        msg += f"  What's new: {notes}\n"
+        msg += f" What's new: {notes}"
     if restart:
-        msg += "  Restarting Waltz to finish, about 20 seconds...\n"
+        log("restarting to finish the update, as asked")
         threading.Timer(1, lambda: os._exit(0)).start()
-    return Response(msg, mimetype="text/plain")
+        return "restarting", msg + " Restarting Waltz to finish, about 20 seconds..."
+    return "page", msg
+
+
+@app.post("/api/control/update")
+def control_update():
+    """Waltz Control's "Update now". Only the PC itself can do this."""
+    if not hmac.compare_digest(request.headers.get("X-Tunes-Key", ""), CONTROL_KEY):
+        abort(403)
+    state, msg = update_now()
+    return Response("  " + msg.replace(". Restarting", ".\n  Restarting") + "\n", mimetype="text/plain")
+
+
+@app.post("/api/update")
+def phone_update():
+    """The phone's update button (the version badge): the same, from the phone."""
+    state, msg = update_now()
+    return jsonify(state=state, msg=msg, name=version_info()[0], running=RUNNING_VERSION)
 
 
 def auto_update():

@@ -138,6 +138,9 @@ Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
 - **The PC** checks every 2 minutes. When there's a new version it copies in the changed files and restarts, waiting until nobody has played music for 3 minutes. Your `data` folder and password are never touched. Each update is listed in the log (Waltz Control → 3).
 - **The iPhone** switches to the new version by itself the next time nothing is playing, and keeps your song, position and queue.
 - **To update right away:** open Waltz Control, type **U** and press Enter. It says which version you have and what's new.
+- **From the iPhone:** the badge at the top of Home (next to ⚙) shows the version the PC runs, and turns green with
+  **Update** when a newer one is waiting. Tap it to update now: the PC gets the newest version and restarts if
+  needed (about 20 seconds), then the app reloads. Settings → Version does the same.
 - The version number is shown in Waltz Control, in Settings → Your PC, and in the log.
 - To stop automatic updates, delete `service\update_from.txt`.
 

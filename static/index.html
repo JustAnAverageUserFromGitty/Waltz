@@ -60,6 +60,8 @@ h2{font-size:20px;font-weight:700;margin:26px 0 12px}
 .bigplay{width:54px;height:54px;border-radius:50%;background:var(--accent);color:#000;display:grid;place-items:center}
 .iconbtn{width:40px;height:40px;display:grid;place-items:center;color:var(--sub)}
 .iconbtn.on{color:var(--accent)}
+#verpill{font-size:12px;font-weight:700;padding:5px 10px;border-radius:14px;background:var(--card2);color:var(--sub);white-space:nowrap}
+#verpill.new{background:var(--accent);color:#000}
 .back{font-size:30px;height:36px;width:30px;text-align:left}
 .pill{background:var(--card2);border-radius:20px;padding:8px 14px;font-weight:600;font-size:13px}
 .set{background:#1e1e1e;border-radius:10px;padding:4px 14px;margin-bottom:14px}
@@ -514,7 +516,7 @@ $('#loginForm').onsubmit = async e => {
     const d = await r.json();
     if (!r.ok) { $('#loginErr').textContent = d.error || 'Login failed'; return; }
     $('#login').classList.remove('show'); $('#pw').value = '';
-    await syncLib(); render(); loadMix();
+    await syncLib(); render(); loadMix(); checkUpdate();
   } catch { $('#loginErr').textContent = "Can't reach your PC"; }
 };
 
@@ -769,7 +771,7 @@ function render() {
     const tiles = [getPl('liked'), ...(rep.tracks.length ? [rep] : []), ...(saved.size ? [getPl('downloads')] : []), ...lib.playlists].slice(0, 8);
     const off = !canStream(), dl = downloadedTracks().slice(0, 20), top = topSongs();
     const playable = ts => off ? ts.filter(t => saved.has(t.id)) : ts;
-    m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button class="iconbtn" data-settings style="color:var(--ink)">${ICON.gear}</button></div></div>
+    m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button id="verpill" data-update class="${verState.isNew ? 'new' : ''}">${esc(verState.label)}</button><button class="iconbtn" data-settings style="color:var(--ink)">${ICON.gear}</button></div></div>
       ${off ? '' : `<button class="pickme" data-pickme>${ICON.play.replace('<svg', '<svg width="22" height="22"')}<span>Play something for me<br><small>${home?.mixes?.length ? 'From your mixes' : 'Picked by YouTube Music'} · keeps going on its own</small></span></button>`}
       <div class="grid">${tiles.map(p => `<button class="tile" data-open="${p.id}">${plCover(p)}<span>${esc(p.name)}</span></button>`).join('')}</div>
       ${cards('Recently played', 'recent', playable(lib.recent).slice(0, 20))}
@@ -844,7 +846,7 @@ function render() {
       <div class="set"><button class="item" data-tidy><span>Clean up the PC<br><span class="muted" style="font-size:12px">Removes what Waltz no longer needs from the PC: old folders, old logs, pictures and songs past their limits. (Waltz also does this every 6 hours.)</span></span><span class="muted">🧹</span></button></div>
       <div class="set"><button class="item" data-screenoff><span>Turn off the PC screen<br><span class="muted" style="font-size:12px">For bedtime: the monitors go dark and Waltz keeps running. Move the mouse to turn them back on.</span></span><span class="muted">☾</span></button></div>
       <div class="set"><div class="item"><span>Audio quality</span><span class="muted">High · ${fmt === 'opus' ? 'Opus' : 'AAC'}</span></div>
-        <div class="item"><span>Version<br><span class="muted" style="font-size:12px" id="vernotes"></span></span><span class="muted" id="vername" style="white-space:nowrap;margin-left:12px">…</span></div></div>`;
+        <button class="item" data-update><span>Version · tap to update<br><span class="muted" style="font-size:12px" id="vernotes"></span></span><span class="muted" id="vername" style="white-space:nowrap;margin-left:12px">…</span></button></div>`;
     fetch('/api/version', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
       if (!v || !$('#vername')) return;
       // (the PC can have a newer version downloaded that it hasn't restarted into yet)
@@ -997,6 +999,7 @@ $('#main').addEventListener('click', e => {
   const t = e.target;
   if (t.closest('[data-back]')) return go({ name: view.name === 'settings' ? 'home' : 'library' });
   if (t.closest('[data-settings]')) return go({ name: 'settings', tab: 'home' });
+  if (t.closest('[data-update]')) return doUpdate();
   if (t.closest('[data-newpl]')) return newPlaylist();
   if (t.closest('[data-dlall]')) { const all = [...lib.liked, ...lib.playlists.flatMap(p => p.tracks)].filter(x => !saved.has(x.id)); all.forEach(x => download(x)); return toast(all.length ? `Downloading ${all.length} songs` : 'Everything is downloaded'); }
   if (t.closest('[data-autosave]')) { localStorage.setItem('autosave', autoSaveOn() ? '0' : '1'); toast(autoSaveOn() ? 'Songs you play, like or add will be saved' : 'Songs will stream — tap Download to save'); return render(); }
@@ -1988,9 +1991,45 @@ async function listen() {
    typing or dragging. Where you were (song, position, queue) comes back after. */
 const APP_VER = '__WALTZ_VER__';
 let newVer = '';
+/* The version badge (top of Home, and Version in Settings): shows the version the PC runs, and turns
+   green with "Update" when there's a newer one waiting. Tapping it updates now: the PC fetches the
+   newest version from GitHub and restarts into it if needed (~20 s), then this page reloads. */
+var verState = { label: localStorage.getItem('verLabel') || 'Waltz', isNew: false }, updating = false;
+function showVer(v) {
+  if (!v) return;
+  const isNew = !!((v.running && v.running !== v.name) || (v.v && !APP_VER.startsWith('__') && v.v !== APP_VER));
+  verState = { label: isNew ? `${v.running || v.name} · Update` : 'v' + (v.running || v.name), isNew };
+  localStorage.setItem('verLabel', verState.isNew ? 'v' + (v.running || v.name) : verState.label);
+  const p = $('#verpill'); if (p && !updating) { p.textContent = verState.label; p.classList.toggle('new', isNew); }
+}
+const pill = text => { const p = $('#verpill'); if (p) p.textContent = text; };
+async function doUpdate() {
+  if (updating) return;
+  if (!canStream()) return toast("Can't reach your PC");
+  updating = true; pill('Checking…'); toast('Checking for updates…');
+  try {
+    const r = await api('/api/update', { method: 'POST' }); const d = await r.json();
+    if (d.state === 'restarting') {
+      toast(`Updating to Waltz ${d.name} — the PC restarts, about 20 seconds`); pill('Updating…');
+      await new Promise(z => setTimeout(z, 4000));
+      for (let i = 0; i < 45; i++) {          // wait for Waltz to be back on the PC (up to ~90 s)
+        const up = await fetch('/api/ping', { cache: 'no-store' }).then(x => x.ok).catch(() => false);
+        if (up) break;
+        await new Promise(z => setTimeout(z, 2000));
+      }
+    } else if (d.state === 'off' || d.state === 'error') { toast(d.msg); return; }
+    const v = await fetch('/api/version', { cache: 'no-store' }).then(x => x.ok ? x.json() : null).catch(() => null);
+    if (v && v.v && v.v !== APP_VER && !APP_VER.startsWith('__')) { toast(`Updated to Waltz ${v.running || v.name}`); newVer = v.v; return reloadPage(); }
+    showVer(v);
+    toast(d.state === 'latest' ? `You have the newest version: Waltz ${v ? v.running || v.name : d.name}` : `Updated to Waltz ${v ? v.running || v.name : d.name}`);
+  } catch (e) { if (e.message !== 'login') toast("Couldn't update — is your PC on?"); }
+  finally { updating = false; const p = $('#verpill'); if (p) { p.textContent = verState.label; p.classList.toggle('new', verState.isNew); } }
+}
 async function checkUpdate() {
-  if (!canStream() || APP_VER.startsWith('__')) return;
+  if (!canStream()) return;
   const v = await fetch('/api/version', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  showVer(v);
+  if (APP_VER.startsWith('__')) return;
   if (v && v.v && v.v !== APP_VER) { newVer = v.v; applyUpdate(); }
 }
 async function applyUpdate() {
@@ -2000,6 +2039,9 @@ async function applyUpdate() {
   if (document.hidden && qi > -1) return;
   const a = document.activeElement;
   if (!document.hidden && a && /INPUT|TEXTAREA/.test(a.tagName)) return;
+  return reloadPage();
+}
+async function reloadPage() {
   try {
     const page = await fetch('/', { cache: 'no-store' });
     if (!page.ok) return;
@@ -2024,7 +2066,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   if (!d) return showDownloadsInstead();
   checkUpdate();
   if (!d.authed) return showLogin();
-  await syncLib(); loadMix(); render(); smartDownloads();
+  await syncLib(); loadMix(); render(); smartDownloads(); checkUpdate();
   warmLinks([...lib.recent.slice(0, 5), ...topSongs().slice(0, 4), ...lib.liked.slice(0, 3)]);   // what you'll likely play
 })();
 </script>
