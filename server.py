@@ -1145,6 +1145,95 @@ def prune_cache():
         p.unlink(missing_ok=True)
 
 
+# ---- keeping the data folder small ----
+OLD_DIRS = ("pulse", "pulse2", "pulse3", "pulse4", "notes", "scores")   # left by older versions of Waltz
+IMGS_MB = float(os.environ.get("WALTZ_IMAGES_MB", 40))   # pictures kept on the PC at most (the phone keeps its own)
+
+
+def _size(p):
+    try:
+        if p.is_file():
+            return p.stat().st_size
+        return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+    except OSError:
+        return 0
+
+
+def _rmtree(p):
+    """Delete a folder, read-only files too (OneDrive and Windows can mark them so)."""
+    import shutil
+    import stat
+
+    def again(func, path, _):
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            func(path)
+        except OSError:
+            pass
+    shutil.rmtree(p, onerror=again)
+    return not p.exists()
+
+
+def tidy_storage():
+    """Removes what Waltz no longer needs: folders older versions left, old-style pictures,
+    sheet music files not used lately, and the oldest pictures past the limit. Then the songs
+    (prune_cache). Says in the log how much it freed."""
+    freed, kept_back = 0, []
+    for name in OLD_DIRS:
+        p = DATA / name
+        if p.exists():
+            n = _size(p)
+            if _rmtree(p):
+                freed += n
+            else:
+                kept_back.append(name)
+    old = time.time() - KEEP_DAYS * 86400
+    for folder, pattern in ((IMGS, "a_*.jpg"), (MUTOPIA, "*")):
+        for f in list(folder.rglob(pattern)) if folder.exists() else []:
+            try:
+                st = f.stat()
+                if f.is_file() and (pattern != "*" or max(st.st_atime, st.st_mtime) < old):
+                    f.unlink()
+                    freed += st.st_size
+            except OSError:
+                pass
+    if IMGS.exists():
+        pics = []
+        for f in IMGS.iterdir():
+            try:
+                st = f.stat()
+                if f.is_file():
+                    pics.append((max(st.st_atime, st.st_mtime), st.st_size, f))
+            except OSError:
+                pass
+        total = sum(x[1] for x in pics)
+        for _, size, f in sorted(pics):
+            if total <= IMGS_MB * 1024 * 1024:
+                break
+            f.unlink(missing_ok=True)
+            total -= size
+            freed += size
+    try:
+        prune_cache()
+    except Exception as e:
+        log(f"cleaning up songs didn't work: {e}")
+    if freed > 1024 * 1024:
+        log(f"storage: freed {freed / 1024 / 1024:.0f} MB of things Waltz no longer needs")
+    if kept_back:
+        log(f"storage: couldn't delete the old folders {', '.join(kept_back)} in data (in use, or OneDrive?): "
+            "they're safe to delete by hand")
+
+
+def tidy_keeper():
+    time.sleep(30)
+    while True:
+        try:
+            tidy_storage()
+        except Exception as e:
+            log(f"storage clean-up didn't work: {e}")
+        time.sleep(6 * 3600)
+
+
 RESOLVED: dict = {}          # (vid, fmt) -> (time, url, headers): where YouTube has the audio file
 RESOLVE_TTL = 3 * 3600       # YouTube's links last ~6 hours
 http = requests.Session()
@@ -1274,14 +1363,16 @@ _ydl_lock = threading.Lock()
 
 
 class _PotLog:
-    """yt-dlp's messages about PO tokens (did it get one, did it send one) go in the PC log: at most
-    6 an hour, so it's clear whether the helper is doing its job without flooding the log."""
+    """yt-dlp's problems with PO tokens (it couldn't get one, or one was missing) go in the PC log,
+    at most 6 an hour. The routine lines (which helpers exist, a token was made) are left out."""
     seen: list = []
+    ROUTINE = ("[pot:bgutil:script", "Cache Providers", "Cache Spec", "PO Token Providers", "Detected experiment",
+               "No base_url", "Generating a", "Retrieved a")
 
     def _note(self, msg):
         if "[pot" not in msg and "PO Token" not in msg and "po_token" not in msg:
             return
-        if "[pot:bgutil:script" in msg or "Cache Providers" in msg or "Cache Spec" in msg:   # (unused ways, noise)
+        if any(x in msg for x in _PotLog.ROUTINE):
             return
         now = time.time()
         _PotLog.seen[:] = [t for t in _PotLog.seen if now - t < 3600]
@@ -1527,7 +1618,8 @@ def resolve(vid, fmt):
             except Exception as e:
                 studio_result(False)
                 if not POT_UP[0] or first_clients() == PO_CLIENTS:
-                    log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s, no PO token helper yet): {str(e)[:300]}")
+                    why = "" if has_cookies() or POT_UP[0] else ", no PO token helper yet"
+                    log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s{why}): {str(e)[:300]}")
                     raise
                 # the first app alone didn't work: ask as all of yt-dlp's apps
                 log(f"{vid}: asking as {', '.join(first_clients())} didn't work ({time.time() - t0:.1f}s): {str(e)[:150]}")
@@ -1954,7 +2046,6 @@ def queue_resolve(ids, fmt="opus"):
         return
     with pf_guard:
         for vid in ids:
-            hit = RESOLVED.get((vid, fmt))
             head = HEADS.get((vid, fmt))
             if ID_RE.match(vid) and (vid, fmt) not in rs_waiting and not cached(vid, FORMATS[fmt][1]) \
                     and not (head and time.time() - head[2] < RESOLVE_TTL - 600) and len(rs_waiting) < 40:
@@ -2026,7 +2117,7 @@ def done(vid):
             f.unlink(missing_ok=True)
     u = request.args.get("u", "")
     if u and urlparse(u).hostname in IMG_HOSTS:
-        (IMGS / ("a_" + hashlib.sha1(u.encode()).hexdigest() + ".jpg")).unlink(missing_ok=True)
+        (IMGS / ("a2_" + hashlib.sha1(u.encode()).hexdigest() + ".jpg")).unlink(missing_ok=True)
     return jsonify(ok=True)
 
 
@@ -2056,7 +2147,6 @@ def _audio(vid):
     if not ID_RE.match(vid) or fmt not in FORMATS:
         abort(404)
     p = cached(vid, FORMATS[fmt][1])
-    t0 = time.time()
     if not p and request.args.get("next"):
         pace_background()            # the phone getting the next song ready: the slow lane
         p = cached(vid, FORMATS[fmt][1])
@@ -2139,10 +2229,6 @@ def keep_copy(vid, fmt):
 # The phone makes the artwork pulse and hit with the music. Working that out takes a few seconds
 # per song, so the PC does it once (from its copy of the song) and keeps the result.
 PULSE = DATA / "pulse5"   # (5: hit strengths follow how loud each hit is; older versions' folders are removed)
-for _old in ("pulse", "pulse2", "pulse3", "pulse4"):
-    if (DATA / _old).exists():
-        import shutil
-        shutil.rmtree(DATA / _old, ignore_errors=True)
 PULSE_FPS = 30
 pulse_jobs: set = set()
 pulse_pool = ThreadPoolExecutor(max_workers=1)
@@ -2897,6 +2983,7 @@ if __name__ == "__main__":
     keep_awake()
     if os.environ.get("WALTZ_NO_POT") != "1":
         threading.Thread(target=pot_keeper, daemon=True).start()
+    threading.Thread(target=tidy_keeper, daemon=True).start()
     if os.environ.get("TUNES_SERVICE") == "1":
         threading.Thread(target=nightly_restart, daemon=True).start()
         threading.Thread(target=auto_update, daemon=True).start()

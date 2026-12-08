@@ -164,6 +164,8 @@ Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
   Changes made with no connection are sent when you're back online. (Downloads and Appearance stay per device.)
 - Your library is saved on the PC in `data\library.json`, with the last 80 versions in `data\libhist`.
 - **Little space on the PC:** songs are kept on the PC for quicker replays, but never more than 300 MB (about 100
-  songs), and none unplayed for 2 days. Album art, lyrics, beats and sheet music go after 14 days unused. To change
-  this, add e.g. `set CACHE_GB=1` (songs) or `set WALTZ_KEEP_DAYS=30` to `service\env.bat`.
+  songs), and none unplayed for 2 days. Album art, lyrics, beats and sheet music go after 14 days unused, and
+  pictures never take more than 40 MB. Every 6 hours Waltz also removes what older versions left behind and
+  half-finished downloads, and says in the log how much it freed. To change the limits, add e.g.
+  `set CACHE_GB=1` (songs), `set WALTZ_IMAGES_MB=20` or `set WALTZ_KEEP_DAYS=30` to `service\env.bat`.
 - Keep your password private, and turn on two-factor login for the account you use with Tailscale.
