@@ -587,6 +587,17 @@ def squash(s):
     return re.sub(r"[^a-z0-9]", "", simple(s or ""))
 
 
+LIVE_RE = re.compile(r"\blive\b|\bunplugged\b|\bconcert\b", re.I)
+_LIVE_IN_TITLE = re.compile(r"[\(\[][^\)\]]*\b(live|unplugged|in concert)\b|\s[-|]\s*live\b|\blive (at|from)\b|\bunplugged\b", re.I)
+_LIVE_ALBUM = re.compile(r"\bunplugged\b|\blive (at|from|in)\b|[\(\[]live[\)\]]|^live$", re.I)
+
+
+def is_live(t):
+    """A live recording: "(Live)", "- Live at Reading", "MTV Unplugged"... (not a song called "Live Forever")."""
+    album = t.get("album") if isinstance(t.get("album"), str) and not t.get("channel") else ""
+    return bool(_LIVE_IN_TITLE.search(t.get("raw") or t.get("title") or "") or (album and _LIVE_ALBUM.search(album)))
+
+
 def fit_words(t, q):
     """How many of the searched words a song (as norm() gives it) has in its title, artist or album."""
     text = squash(" ".join([t.get("title") or "", t.get("artist") or "", t.get("album") or ""]))
@@ -715,6 +726,9 @@ def search():
     took["videos"] = time.time() - t_start
     if res is None and not more:
         return jsonify(error=err), 502
+    if not is_cl and not LIVE_RE.search(q):     # (before duplicates are weeded out: a live version mustn't
+        out = [t for t in out if not is_live(t)]  #  stand in for the studio one, then go itself)
+        more = [t for t in more if not is_live(t)]
     have = {t["id"] for t in out}
     names = {(simple(t["title"]), simple(t["artist"].split(",")[0])) for t in out}
     cores = {(core(t["title"]), simple(t["artist"].split(",")[0])) for t in out}   # (the same artist's song)
@@ -744,6 +758,17 @@ def search():
         # some of the words you typed, or don't look like music (talks, reactions, shorts), go lower.
         ranks = {t["id"]: upload_rank(t, out, q) for t in extra}
         out = sorted(out + extra, key=lambda t: (ranks.get(t["id"], 0) >= 3, -fit_words(t, q), -t["views"]))
+        # Live recordings only when you search for them ("come as you are live")
+        if not LIVE_RE.search(q):
+            out = [t for t in out if not is_live(t)] or out
+        # The official song (or video) first, then lyric videos of it (7clouds and the like), then the rest
+        if out:
+            main, piece = simple(out[0]["artist"].split(",")[0]), core(out[0]["title"])
+            def group(t):
+                if core(t["title"]) != piece or simple(t["artist"].split(",")[0]) != main:
+                    return 2
+                return 1 if t.get("kind") == "lyric" or t.get("via") else 0
+            out.sort(key=group)
     if scored:
         try:
             sv = scored.result(timeout=12)
