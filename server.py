@@ -1179,7 +1179,14 @@ def _new_ydl(fmt, fast):
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "format": FORMATS[fmt][0],
             "socket_timeout": 20}           # a stuck connection to YouTube gives an error, instead of waiting forever
     if fast:
-        opts["extractor_args"] = {"youtube": {"skip": ["hls", "dash", "translated_subs"]}}
+        # The quick way: ask as YouTube's Apple Vision Pro app only. That app's links need no
+        # player code (no puzzle for Deno to solve) and no PO token, so with the web page, the
+        # player code and the extra lookups skipped, finding a song is a single request to
+        # YouTube instead of several. (It can't play "made for kids" videos: those, and
+        # anything else it can't do, go the full way.)
+        opts["extractor_args"] = {"youtube": {"player_client": ["visionos"],
+                                              "player_skip": ["webpage", "js", "initial_data"],
+                                              "skip": ["hls", "dash", "translated_subs"]}}
     return yt_dlp.YoutubeDL(opts)
 
 
@@ -1259,7 +1266,8 @@ def started():
 
 
 def resolve(vid, fmt):
-    """Ask YouTube where the audio file is (the slow part: ~1-2 s). Remembered for 3 hours."""
+    """Ask YouTube where the audio file is (the quick way: well under a second; the full way:
+    ~2 s). Remembered for 3 hours."""
     key = (vid, fmt)
     hit = RESOLVED.get(key)
     if hit and time.time() - hit[0] < RESOLVE_TTL:
@@ -1271,11 +1279,15 @@ def resolve(vid, fmt):
         if time.time() - PLAYLIST_ONLY.get(key, 0) < RESOLVE_TTL:
             raise RuntimeError("only a streaming playlist")
         t0 = time.time()
+        way = "quick"
         try:
             if time.time() < QUICK_OFF[0]:
                 raise RuntimeError("skipped")
             info = ydl_info(fmt, True, f"https://music.youtube.com/watch?v={vid}")
+            if info.get("protocol") != "https" or not info.get("url"):
+                raise RuntimeError(f"no plain audio file the quick way (format {info.get('format_id')}, {info.get('protocol')})")
         except Exception as e:
+            way = "full"
             if "not a bot" in str(e):     # YouTube won't take the quick way for now: don't waste time on it
                 QUICK_OFF[0] = time.time() + 3600
                 log(f"{vid}: YouTube asked the quick way to prove it's not a bot; using the full way for an hour")
@@ -1287,7 +1299,7 @@ def resolve(vid, fmt):
                 log(f"{vid}: yt-dlp couldn't find it ({time.time() - t0:.1f}s): {str(e)[:300]}")
                 raise
         proto = info.get("protocol") or ""
-        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'})")
+        log(f"found {vid} on YouTube in {time.time() - t0:.1f}s (format {info.get('format_id')}, {proto or '?'}, the {way} way)")
         if not info.get("url"):
             raise RuntimeError("no audio link")
         if proto != "https":
