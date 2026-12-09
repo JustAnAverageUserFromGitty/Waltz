@@ -152,7 +152,9 @@ Settings > Sounds & vibration:
   long). It's saved on the PC in `data/sounds` (for example `success.mp3`), so every device plays it.
   ↺ puts the Waltz sound back. You can also copy files into that folder yourself.
 
-On an iPhone, vibration needs iOS 18 or newer, and the sounds follow the silent switch.
+On an iPhone, sounds play only while music plays (each sound would otherwise make the Dynamic Island
+pop on and off; Settings can change that), they follow the silent switch, and vibration needs iOS 18
+or newer with System Haptics on. Use Test vibration in Settings to check it.
 
 ## Waltz Wrapped
 
@@ -172,6 +174,16 @@ the tempo and key itself from its copy of the song (both are estimates), and kee
 `data/songinfo.json`.
 
 There are also a few hidden surprises. Have fun finding them.
+
+## Event songs
+
+Some songs bring their own little scene to the player: snow on winter songs, rain on rainy ones, bats
+and fog on Halloween songs, hearts on Valentine's songs, balloons on birthday songs, fireworks at New
+Year, and disco lights on "September" (with a countdown to the 21st night of September). On the big
+day itself there's confetti.
+
+**All I Want for Christmas Is You** is frozen in ice until November. From November 1 the ice cracks
+and melts a little more each day (the label counts down to Christmas), and on Christmas Eve it's time.
 
 ## Waltz on the PC itself
 

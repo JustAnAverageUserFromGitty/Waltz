@@ -347,10 +347,45 @@ button.offbadge{color:var(--gold2)}
 #fx{position:fixed;inset:0;pointer-events:none;z-index:40;overflow:hidden}
 #fx i{position:absolute;top:-24px;width:9px;height:14px;border-radius:2px;animation:wrfall linear both}
 @keyframes wrfall{to{transform:translate(var(--dx),112vh) rotate(var(--r))}}
-#snow{position:absolute;inset:0;pointer-events:none;display:none;overflow:hidden}#full.snowy #snow{display:block}
-#snow i{position:absolute;top:-12px;width:7px;height:7px;border-radius:50%;background:#fff;opacity:.75;animation:snowfall linear infinite}
-#full:not(.open) #snow i{animation-play-state:paused}
+/* ---- event songs ---- */
+#scene,#sceneBg{position:absolute;inset:0;pointer-events:none;overflow:hidden}#scene{z-index:1}
+#full:not(.open) #scene *,#full:not(.open) #sceneBg *,#full:not(.open) #iceTop *{animation-play-state:paused!important}
+#scene .sn{position:absolute;top:-12px;width:7px;height:7px;border-radius:50%;background:#fff;opacity:.75;animation:snowfall linear infinite}
 @keyframes snowfall{from{transform:translate(0,0) scale(var(--s))}to{transform:translate(var(--dx),105vh) scale(var(--s))}}
+#scene .rd{position:absolute;top:-30px;width:1.5px;height:18px;border-radius:1px;background:linear-gradient(#fff0,#cfe6ffcc);animation:rainfall linear infinite}
+@keyframes rainfall{to{transform:translate(-60px,110vh)}}
+#sceneBg.rain{background:linear-gradient(#0b1a2a55,transparent 60%)}
+#scene .ht,#scene .bl{position:absolute;bottom:-40px;font-size:calc(22px * var(--s));animation:rise linear infinite;opacity:.9}
+@keyframes rise{0%{transform:translate(0,0) rotate(-8deg)}50%{transform:translate(var(--dx),-55vh) rotate(8deg)}100%{transform:translate(0,-115vh) rotate(-8deg)}}
+#scene .bt{position:absolute;left:-40px;font-size:calc(26px * var(--s));animation:batfly linear infinite}
+#scene .bt span{display:inline-block;animation:flap .25s ease-in-out infinite alternate}
+@keyframes batfly{0%{transform:translate(0,0)}25%{transform:translate(30vw,-6vh)}50%{transform:translate(60vw,4vh)}75%{transform:translate(85vw,-4vh)}100%{transform:translate(115vw,0)}}
+@keyframes flap{to{transform:scaleY(.55)}}
+#sceneBg.spooky{background:radial-gradient(120% 60% at 50% 100%,#3b0d5c88,transparent 70%)}
+#sceneBg .fog{position:absolute;left:-50%;width:200%;height:40%;bottom:-8%;background:radial-gradient(closest-side,#d8c8ff2e,transparent);animation:fog 14s ease-in-out infinite alternate}
+@keyframes fog{to{transform:translateX(18%)}}
+#scene .fw{position:absolute;width:0;height:0}
+#scene .fw i{position:absolute;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c);opacity:0;animation:spark 2.6s ease-out infinite;animation-delay:inherit}
+@keyframes spark{0%{transform:rotate(var(--a)) translateX(0);opacity:0}6%{opacity:1}70%{opacity:.9}100%{transform:rotate(var(--a)) translateX(var(--r)) translateY(26px);opacity:0}}
+#sceneBg .beams{position:absolute;inset:-50%;background:conic-gradient(from 0deg,#ff3cac33,transparent 8%,#784ba033 16%,transparent 24%,#2b86c533 32%,transparent 40%,#f9c74f33 48%,transparent 56%,#43aa8b33 64%,transparent 72%,#ff6f6133 80%,transparent 88%);mix-blend-mode:screen;animation:spin360 9s linear infinite}
+@keyframes spin360{to{transform:rotate(360deg)}}
+#scene .tw{position:absolute;width:4px;height:4px;background:#fff;border-radius:50%;box-shadow:0 0 10px #fff;animation:twinkle 1.6s ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:0;transform:scale(.4)}50%{opacity:1;transform:scale(1.3)}}
+#fxTag{position:absolute;left:50%;top:calc(var(--st) + 50px);transform:translateX(-50%);z-index:2;pointer-events:none;white-space:nowrap;padding:5px 12px;border-radius:14px;background:#000a;border:1px solid #ffffff26;color:#fff;font:600 12px var(--sans);letter-spacing:.02em;opacity:0;transition:opacity .4s}
+#fxTag.show{opacity:1}
+/* "All I Want for Christmas Is You": frozen until November, then it cracks and melts day by day */
+#ice{position:absolute;inset:0;pointer-events:none;display:none;-webkit-backdrop-filter:blur(calc(var(--f) * 9px)) saturate(calc(1 - .4 * var(--f)));backdrop-filter:blur(calc(var(--f) * 9px)) saturate(calc(1 - .4 * var(--f)));
+  background:radial-gradient(ellipse 85% 70% at 50% 45%,transparent 35%,rgb(200 232 255 / calc(.12 + .55 * var(--f))) 100%),linear-gradient(rgb(170 215 255 / calc(.2 * var(--f))),rgb(170 215 255 / calc(.2 * var(--f))))}
+#iceTop{position:absolute;inset:0;pointer-events:none;display:none;z-index:1}
+#full.iced #ice,#full.iced #iceTop{display:block}
+#full.iced #fArt{filter:saturate(calc(1 - .55 * var(--f))) brightness(calc(1 + .12 * var(--f)));box-shadow:0 0 0 calc(3px * var(--f)) #e3f4ffcc,0 0 calc(46px * var(--f)) #9fd6ffaa,0 18px 50px #000b}
+#iceTop svg{position:absolute;inset:0;width:100%;height:100%}
+#iceTop .ck{fill:none;stroke:#eef8ff;stroke-width:.35;stroke-linecap:round;filter:drop-shadow(0 0 1px #9fd6ff);stroke-dasharray:200;stroke-dashoffset:200;animation:crack 1.4s ease-out forwards;vector-effect:non-scaling-stroke}
+#iceTop .ck{stroke-width:1.6px}
+@keyframes crack{to{stroke-dashoffset:0}}
+#iceTop .icicles{position:absolute;left:0;right:0;top:0;height:70px;transform-origin:top;transform:scaleY(var(--f))}
+#iceTop .dp{position:absolute;top:30px;width:5px;height:8px;border-radius:50% 50% 50% 50% / 60% 60% 40% 40%;background:#cfeaff;opacity:.85;animation:drip ease-in infinite}
+@keyframes drip{0%{transform:translateY(0) scale(.3);opacity:0}15%{transform:translateY(0) scale(1);opacity:.9}100%{transform:translateY(100vh) scale(.9);opacity:.6}}
 #full.vinyl #fArt{visibility:visible;position:relative;border-radius:50%;animation:vinyl 3.6s linear infinite;box-shadow:0 0 0 7px #101010,0 0 0 8px #333,0 18px 50px #000b}
 #full.vinyl.stopped #fArt{animation-play-state:paused}
 #full.vinyl #fArt::before{content:'';position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,#0000 0 3px,#00000024 3px 4px)}
@@ -1594,7 +1629,7 @@ function updateNow() {
   $('#mPlay').innerHTML = icon.replace('<svg', '<svg width="26" height="26"'); $('#bPlay').innerHTML = icon;
   $('#bShuf').classList.toggle('on', shuffle); $('#bRep').classList.toggle('on', repeat !== 'off');
   $('#repOne').textContent = repeat === 'one' ? '1' : '';
-  renderQueue(); feelChip(); snowCheck();
+  renderQueue(); feelChip(); sceneCheck();
 }
 function renderQueue() {
   if (!$('#full').classList.contains('q')) return;
@@ -2198,15 +2233,99 @@ function surprise(t) {   // after each new play
   if (/^waltz\b|\bwaltz$/i.test(t.title)) return setTimeout(() => toast('A waltz, on Waltz 💃'), 1500);
 }
 const WINTER = /\b(snow\w*|christmas|xmas|santa|jingle|winter\w*|frosty|mistletoe|sleigh|reindeer|let it go|feliz navidad|blizzard|ice ice)\b/i;
-function snowCheck() {
-  const t = queue[qi], d = new Date(), f = $('#full');
-  const on = !!t && !calm() && (WINTER.test(t.title + ' ' + (t.album || '')) || (d.getMonth() === 11 && d.getDate() >= 24 && d.getDate() <= 26));
-  if (on && !$('#snow')) {
-    const s = document.createElement('div'); s.id = 'snow';
-    s.innerHTML = Array.from({ length: 42 }, () => `<i style="left:${(Math.random() * 100).toFixed(1)}%;--s:${(.35 + Math.random() * .85).toFixed(2)};--dx:${((Math.random() - .5) * 80).toFixed(0)}px;animation-duration:${(6 + Math.random() * 7).toFixed(1)}s;animation-delay:-${(Math.random() * 12).toFixed(1)}s"></i>`).join('');
-    f.insertBefore(s, $('#fIn'));
+/* ---- event songs ----
+   Some songs come with their own little scene on the player: snow on winter songs, rain on rainy
+   ones, bats on Halloween songs, hearts on Valentine's songs, balloons on birthday songs, fireworks
+   at New Year, disco lights on "September". "All I Want for Christmas Is You" is frozen in ice until
+   November; then the ice cracks and melts a little more each day, and on Christmas Eve it's time. */
+const fxNow = () => localStorage.fxDate ? new Date(localStorage.fxDate + 'T12:00:00') : new Date();
+function daysUntil(month, day, now = fxNow()) {   // (month from 0)
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let d = new Date(now.getFullYear(), month, day); if (d < today) d = new Date(now.getFullYear() + 1, month, day);
+  return Math.round((d - today) / 864e5);
+}
+const dayWord = n => n === 1 ? '1 day' : n + ' days';
+const RAINY = /\b(rain|rainy|raining|rains|umbrella|storm|stormy|thunder\w*|purple rain)\b/i;
+const SPOOKY = /\b(halloween|spooky|thriller|ghost\w*|monster mash|witch\w*|zombie\w*|vampire\w*|haunted|this is halloween|somebody'?s watching me|skeleton\w*)\b/i;
+const NEWYEAR = /\b(new year'?s?|auld lang syne|countdown)\b/i;
+function fxFor(t) {
+  const now = fxNow(), m = now.getMonth(), day = now.getDate(), s = t.title + ' ' + (t.album || '');
+  if (/all i want for christmas is you/i.test(t.title)) return 'thaw';
+  if (NEWYEAR.test(s) || (m === 11 && day === 31) || (m === 0 && day === 1)) return 'fireworks';
+  if (/\bbirthday\b/i.test(s)) return 'balloons';
+  if (/^september\b/i.test(t.title) && /earth,? wind/i.test(t.artist)) return 'disco';
+  if (SPOOKY.test(s) || (m === 9 && day === 31)) return 'spooky';
+  if (/valentine/i.test(s) || (m === 1 && day >= 7 && day <= 14 && /\b(love|heart|kiss\w*)\b/i.test(s))) return 'hearts';
+  if (WINTER.test(s) || (m === 11 && day >= 24 && day <= 26)) return 'snow';
+  if (RAINY.test(s)) return 'rain';
+  return '';
+}
+const rnd = (a, b) => (a + Math.random() * (b - a)).toFixed(2);
+function sceneHTML(kind) {
+  const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
+  if (kind === 'snow') return many(42, () => `<i class="sn" style="left:${rnd(0, 100)}%;--s:${rnd(.35, 1.2)};--dx:${rnd(-40, 40)}px;animation-duration:${rnd(6, 13)}s;animation-delay:-${rnd(0, 12)}s"></i>`);
+  if (kind === 'rain') return many(70, () => `<i class="rd" style="left:${rnd(0, 115)}%;animation-duration:${rnd(.55, 1)}s;animation-delay:-${rnd(0, 1)}s;opacity:${rnd(.3, .8)}"></i>`);
+  if (kind === 'hearts') return many(16, () => `<span class="ht" style="left:${rnd(0, 95)}%;--s:${rnd(.6, 1.4)};--dx:${rnd(-30, 30)}px;color:${Math.random() < .5 ? '#ff4d7a' : '#ff8fab'};animation-duration:${rnd(7, 12)}s;animation-delay:-${rnd(0, 12)}s">❤</span>`);
+  if (kind === 'balloons') return many(12, () => `<span class="bl" style="left:${rnd(0, 92)}%;--s:${rnd(.8, 1.5)};--dx:${rnd(-25, 25)}px;filter:hue-rotate(${rnd(0, 360)}deg);animation-duration:${rnd(8, 13)}s;animation-delay:-${rnd(0, 13)}s">🎈</span>`);
+  if (kind === 'spooky') return many(6, () => `<div class="bt" style="top:${rnd(6, 55)}%;--s:${rnd(.7, 1.3)};animation-duration:${rnd(9, 16)}s;animation-delay:-${rnd(0, 16)}s"><span>🦇</span></div>`);
+  if (kind === 'fireworks') {
+    const cols = ['#ffd166', '#ef476f', '#06d6a0', '#4cc9f0', '#f72585', '#ffffff', '#b8f2e6'];
+    return many(6, i => `<b class="fw" style="left:${rnd(12, 88)}%;top:${rnd(8, 48)}%;animation-delay:${(i * .45 + Math.random() * .3).toFixed(2)}s;--c:${cols[i % cols.length]}">${many(16, k => `<i style="--a:${k * 22.5}deg;--r:${rnd(55, 85)}px"></i>`)}</b>`);
   }
-  f.classList.toggle('snowy', on);
+  if (kind === 'disco') return many(22, () => `<i class="tw" style="left:${rnd(0, 100)}%;top:${rnd(0, 100)}%;animation-delay:-${rnd(0, 1.6)}s;animation-duration:${rnd(1, 2.2)}s"></i>`);
+  return '';
+}
+function crackSVG(n) {   // cracks across the screen, the same ones every time (more of them closer to Christmas)
+  let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const paths = [];
+  for (let k = 0; k < 12; k++) {
+    let x = 8 + r() * 84, y = 8 + r() * 84, a = r() * Math.PI * 2, d = `M${x.toFixed(1)} ${y.toFixed(1)}`;
+    for (let j = 0; j < 7; j++) { a += (r() - .5) * 1.2; x += Math.cos(a) * (4 + r() * 6); y += Math.sin(a) * (4 + r() * 6); d += ` L${x.toFixed(1)} ${y.toFixed(1)}`; }
+    paths.push(`<path class="ck" d="${d}" style="animation-delay:${(k * .12).toFixed(2)}s"/>`);
+  }
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${paths.slice(0, n).join('')}</svg>`;
+}
+const ICICLES = `<svg class="icicles" viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 0H100V3 ${Array.from({ length: 20 }, (_, i) => `L${(100 - i * 5 - 2.5).toFixed(1)} ${(6 + ((i * 7) % 11)).toFixed(0)} L${(100 - i * 5 - 5).toFixed(1)} 3`).join(' ')}Z" fill="#e8f6ff" opacity=".85"/></svg>`;
+function thawState() {
+  const now = fxNow(), y = now.getFullYear(), nov1 = new Date(y, 10, 1), eve = new Date(y, 11, 24), after = new Date(y, 11, 27);
+  if (now >= eve && now < after) return { p: 1, label: '🎄 It’s time!', day: true };
+  if (now >= nov1) return { p: .12 + .88 * (now - nov1) / (eve - nov1), label: `🧊 Thawing · ${dayWord(daysUntil(11, 25))} until Christmas` };
+  return { p: 0, label: `🧊 Frozen · thaws in ${dayWord(daysUntil(10, 1))}` };
+}
+function onceToday(key, fn) { const k = 'fx-' + key + '-' + fxNow().toDateString(); if (!localStorage.getItem(k)) { localStorage.setItem(k, '1'); fn(); } }
+let sceneFor = '';
+function sceneCheck() {
+  const t = queue[qi], f = $('#full');
+  const kind = t ? fxFor(t) : '', key = (t?.id || '') + kind + fxNow().toDateString();
+  if (key === sceneFor) return; sceneFor = key;
+  let bg = $('#sceneBg'); if (!bg) { bg = document.createElement('div'); bg.id = 'sceneBg'; f.insertBefore(bg, $('#fIn')); }
+  let sc = $('#scene'); if (!sc) { sc = document.createElement('div'); sc.id = 'scene'; f.append(sc); }   // (in front of the artwork)
+  let ice = $('#ice'); if (!ice) { ice = document.createElement('div'); ice.id = 'ice'; f.insertBefore(ice, $('#fIn')); }
+  let top = $('#iceTop'); if (!top) { top = document.createElement('div'); top.id = 'iceTop'; f.append(top); }
+  let tag = $('#fxTag'); if (!tag) { tag = document.createElement('div'); tag.id = 'fxTag'; f.append(tag); }
+  const now = fxNow(), m = now.getMonth(), day = now.getDate();
+  let label = '', party = null, sceneKind = kind;
+  f.classList.remove('iced'); top.innerHTML = '';
+  if (kind === 'thaw') {
+    const st = thawState(); label = st.label;
+    if (st.p < 1) {
+      const fz = 1 - st.p; f.style.setProperty('--f', fz.toFixed(3)); f.classList.add('iced');
+      const drips = calm() || st.p < .2 ? '' : Array.from({ length: Math.round(st.p * 12) }, () => `<i class="dp" style="left:${rnd(3, 97)}%;animation-duration:${rnd(1.6, 3.2)}s;animation-delay:-${rnd(0, 3)}s"></i>`).join('');
+      top.innerHTML = ICICLES + crackSVG(st.p > 0 ? Math.max(1, Math.round(st.p * 12)) : 0) + drips;
+      sceneKind = '';
+    } else { sceneKind = 'snow'; party = ['It’s time! 🎄', 'thaw']; }
+  }
+  if (kind === 'disco') { const n = daysUntil(8, 21); label = n ? `🕺 ${dayWord(n)} until the 21st night of September` : '🕺 Do you remember… the 21st night of September?'; if (!n) party = ['Ba-dee-ya! 🕺', 'sept']; }
+  if (kind === 'spooky') { const n = daysUntil(9, 31); label = n ? `🎃 ${dayWord(n)} until Halloween` : '🎃 Happy Halloween!'; if (!n) party = ['Happy Halloween 🎃', 'hw']; }
+  if (kind === 'hearts') { const n = daysUntil(1, 14); label = n ? `💘 ${dayWord(n)} until Valentine’s Day` : '💘 Happy Valentine’s Day'; if (!n) party = ['Happy Valentine’s Day 💘', 'vd']; }
+  if (kind === 'fireworks') { const n = daysUntil(0, 1); label = n ? `🎆 ${dayWord(n)} until New Year` : '🎆 Happy New Year!'; if (m === 0 && day === 1) party = ['Happy New Year! 🎆', 'ny']; }
+  if (kind === 'balloons') party = ['🎂 Make a wish!', 'bd-' + t.id];
+  if (kind === 'snow' && !label && WINTER.test(t.title + ' ' + (t.album || ''))) { const n = daysUntil(11, 25); if (n && n <= 40) label = `❄️ ${dayWord(n)} until Christmas`; }
+  sc.className = sceneKind; sc.innerHTML = calm() ? '' : sceneHTML(sceneKind);
+  bg.className = sceneKind; bg.innerHTML = calm() ? '' : sceneKind === 'spooky' ? '<div class="fog"></div><div class="fog" style="bottom:4%;animation-duration:19s;opacity:.7"></div>'
+    : sceneKind === 'disco' ? '<div class="beams"></div>' : '';
+  tag.textContent = label; tag.classList.toggle('show', !!label);
+  if (party && $('#full').classList.contains('open')) onceToday(party[1], () => { confetti(80); setTimeout(() => toast(party[0]), 500); });
 }
 (() => {   // tap "Playing from…" 5 times: the artwork turns into a spinning record
   let taps = [];
@@ -2284,6 +2403,8 @@ async function soundsSheet() {
     openSheet(`<div class="hdr" style="display:block"><b>Sounds &amp; vibration</b></div>
       <button class="opt sfxrow" data-sfxall><b>${on ? '🔊' : '🔇'}</b><span style="flex:1;text-align:left">Sounds</span><i class="switch ${on ? 'on' : ''}"></i></button>
       <button class="opt sfxrow" data-hapall><b>📳</b><span style="flex:1;text-align:left">Vibrate when you tap${isIOS ? '<br><span class="muted" style="font-size:12px">iPhones with iOS 18 or newer</span>' : ''}</span><i class="switch ${hapticsOn() ? 'on' : ''}"></i></button>
+      <button class="opt sfxrow" data-haptest><b>✋</b><span style="flex:1;text-align:left">Test vibration<br><span class="muted" style="font-size:12px">Tap: you should feel a small tick${isIOS ? ' (iPhone: also needs Settings › Sounds & Haptics › System Haptics on)' : ''}</span></span></button>
+      ${isIOS ? `<button class="opt sfxrow" data-sfxalways><b>🏝️</b><span style="flex:1;text-align:left">Sounds even when no music plays<br><span class="muted" style="font-size:12px">iPhones show the Dynamic Island for every sound then, so it pops on and off</span></span><i class="switch ${sfxWithMusic() ? '' : 'on'}"></i></button>` : ''}
       <div class="sfxvol"><span>🔈</span><input type="range" id="sfxVol" min="5" max="100" value="${sfxVol()}" aria-label="How loud"><span>🔊</span></div>
       <div class="muted" style="font-size:12px;margin:2px 4px 10px">Tap ▶ to hear one. ⤒ uses your own sound (mp3, m4a or wav, a few seconds): it's kept on your PC for every device. ${canStream() ? '' : '<b>Your PC isn’t reachable, so you can’t import right now.</b>'}</div>
       ${Object.entries(SFX_NAMES).map(([k, label]) => `<div class="sfxrow ${muted.has(k) ? 'muted' : ''}" data-k="${k}">
@@ -2299,6 +2420,8 @@ async function soundsSheet() {
   };
   draw();
   $('#sheet').onclick = async e => {
+    if (e.target.closest('[data-haptest]')) return;   // (the tap itself vibrates, through the click handler)
+    if (e.target.closest('[data-sfxalways]')) { localStorage.setItem('sfxAlways', sfxWithMusic() ? '1' : '0'); return draw(); }
     if (e.target.closest('[data-hapall]')) { localStorage.setItem('haptics', hapticsOn() ? '0' : '1'); return draw(); }
     if (e.target.closest('[data-sfxall]')) { localStorage.setItem('sfx', sfxOn() ? '0' : '1'); if (sfxOn()) sfx('on'); return draw(); }
     const row = e.target.closest('[data-k]'); if (!row) return;
@@ -2326,8 +2449,12 @@ async function importSfx(k, f) {
 }
 const sfxVol = () => +(localStorage.getItem('sfxVol') ?? 70);          // 0-100 (70: as made)
 const sfxMuted = () => { try { return new Set(JSON.parse(localStorage.getItem('sfxMute') || '[]')); } catch { return new Set(); } };
+// iPhone: any sound makes iOS show the app in the Dynamic Island, so with no music playing each one
+// made it flick on and off. There, sounds play only while music plays (unless you choose otherwise).
+const sfxWithMusic = () => isIOS && localStorage.getItem('sfxAlways') !== '1';
+const musicOn = () => !audio.paused && !silent();
 function sfx(name, preview) {
-  if (!SOUNDS[name] || (!preview && (!sfxOn() || document.hidden || sfxMuted().has(name)))) return;
+  if (!SOUNDS[name] || (!preview && (!sfxOn() || document.hidden || sfxMuted().has(name) || (sfxWithMusic() && !musicOn())))) return;
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
     if (actx.state !== 'running') actx.resume().catch(() => {});
@@ -2372,7 +2499,7 @@ function sfx(name, preview) {
     // Stop the sound engine the moment the sound (and its echo) is over: while it runs, even silent,
     // iOS counts the app as playing audio and shows it in the Dynamic Island.
     const quiet = () => {
-      if (!actx || actx.state !== 'running') return;
+      if (!actx || actx.state !== 'running' || (sfxWithMusic() && musicOn())) return;   // (with music on, it stays ready)
       const left = sfxUntil + .45 - actx.currentTime;
       if (left > 0) actxIdle = setTimeout(quiet, left * 1000 + 30); else actx.suspend().catch(() => {});
     };
@@ -2380,18 +2507,23 @@ function sfx(name, preview) {
   } catch {}
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && actx?.state === 'running') actx.suspend().catch(() => {}); });
+audio.addEventListener('pause', () => { if (actx?.state === 'running') setTimeout(() => audio.paused && actx?.state === 'running' && actx.suspend().catch(() => {}), 800); });
 /* Vibration on touch. Android: the vibration motor. iPhone (iOS 18 and newer): web apps can't vibrate,
    but toggling a system switch gives a light haptic tick, so a hidden one is toggled on each tap. */
 const hapticsOn = () => localStorage.getItem('haptics') !== '0';
-let hapBusy = false;
+let hapBusy = false, hapEl = null;
 function haptic(force) {
   if (!force && !hapticsOn()) return;
   if (navigator.vibrate && !isIOS) return void navigator.vibrate(8);
   if (!isIOS || hapBusy) return;
   hapBusy = true;
-  try {
-    const l = document.createElement('label'); l.ariaHidden = 'true'; l.style.display = 'none';
-    l.innerHTML = '<input type="checkbox" switch>'; document.body.append(l); l.click(); l.remove();
+  try {   // (a real, on-page switch, just invisible: newer iOS ignores one that isn't shown at all)
+    if (!hapEl) {
+      hapEl = document.createElement('label'); hapEl.setAttribute('aria-hidden', 'true');
+      hapEl.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;overflow:hidden;pointer-events:none;z-index:-1';
+      hapEl.innerHTML = '<input type="checkbox" switch tabindex="-1" style="margin:0">'; document.body.append(hapEl);
+    }
+    hapEl.click();
   } catch {}
   hapBusy = false;
 }
@@ -2412,7 +2544,7 @@ document.addEventListener('pointerdown', e => {
 let fullWas = $('#full').classList.contains('open');
 new MutationObserver(() => {   // the player sliding up and down
   const open = $('#full').classList.contains('open');
-  if (open !== fullWas) { fullWas = open; sfx(open ? 'open' : 'close'); }
+  if (open !== fullWas) { fullWas = open; sfx(open ? 'open' : 'close'); if (open) { sceneFor = ''; sceneCheck(); } }
 }).observe($('#full'), { attributes: true, attributeFilter: ['class'] });
 
 /* ================= your PC =================
