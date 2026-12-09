@@ -3735,6 +3735,63 @@ def screen_off():
     return jsonify(ok=True)
 
 
+# Your own UI sounds: put a file named after a sound in data/sounds (success.mp3, tap.wav, like.m4a...)
+# and the app plays it instead of its own. They stay on your PC.
+SOUNDS_DIR = DATA / "sounds"
+SOUND_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg"}
+
+
+def own_sounds():
+    SOUNDS_DIR.mkdir(exist_ok=True)
+    return {p.stem.lower(): p for p in SOUNDS_DIR.iterdir()
+            if p.is_file() and p.suffix.lower() in SOUND_TYPES and p.stat().st_size < 2_000_000}
+
+
+@app.get("/api/sounds")
+def sounds_list():
+    return jsonify(sorted(own_sounds()))
+
+
+SOUND_NAMES = {"tap", "select", "open", "close", "on", "off", "like", "success", "party", "error", "update",
+               "tick", "screen", "power", "swish", "hello"}
+
+
+@app.put("/api/sounds/<name>")
+def sound_save(name):
+    """Your own sound for one of the app's sounds, sent from the phone."""
+    name = name.lower()
+    if name not in SOUND_NAMES:
+        abort(404)
+    raw = request.get_data(cache=False)
+    if not raw or len(raw) > 2_000_000:
+        return jsonify(error="Pick a sound file under 2 MB"), 400
+    from urllib.parse import unquote
+    ext = Path(unquote(request.headers.get("X-Filename", ""))).suffix.lower()
+    if ext not in SOUND_TYPES:
+        ext = {v: k for k, v in SOUND_TYPES.items()}.get((request.content_type or "").split(";")[0], ".mp3")
+    for old in SOUNDS_DIR.glob(name + ".*"):
+        old.unlink(missing_ok=True)
+    (SOUNDS_DIR / (name + ext)).write_bytes(raw)
+    log(f"New sound for “{name}” from the phone")
+    return jsonify(ok=True)
+
+
+@app.delete("/api/sounds/<name>")
+def sound_reset(name):
+    own_sounds()
+    for p in SOUNDS_DIR.glob(name.lower() + ".*"):
+        if p.suffix.lower() in SOUND_TYPES:
+            p.unlink(missing_ok=True)
+    return jsonify(ok=True)
+
+
+@app.get("/api/sounds/<name>")
+def sound_file(name):
+    p = own_sounds().get(name.lower())
+    if not p:
+        abort(404)
+    return send_file(p, mimetype=SOUND_TYPES[p.suffix.lower()], max_age=0)
+
 # Shutting the PC down from the phone: in a minute, so it can still be called off (from the phone,
 # or on Windows with "shutdown /a"). Waltz can't turn the PC back on: that's the power button.
 shutdown_timer = None

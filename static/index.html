@@ -358,6 +358,11 @@ button.offbadge{color:var(--gold2)}
 @keyframes vinyl{to{transform:rotate(360deg)}}
 body.sway #main{animation:sway 1.3s ease-in-out 3}
 @keyframes sway{0%,100%{transform:none}25%{transform:rotate(-1.5deg) translateX(-8px)}75%{transform:rotate(1.5deg) translateX(8px)}}
+.sfxrow{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid #ffffff0d}.sfxrow.muted .sfxn{opacity:.45}
+.sfxn{flex:1;font-size:14px}.sfxn em{font-style:normal;font-size:11px;color:var(--bg);background:var(--accent);border-radius:8px;padding:1px 6px;margin-left:4px}
+.sfxb{width:34px;height:34px;border-radius:50%;border:0;background:var(--card2);color:var(--ink);font-size:14px;flex:none}
+.sfxvol{display:flex;align-items:center;gap:10px;padding:10px 4px}.sfxvol input{flex:1;accent-color:var(--accent)}
+.sfxrow .switch{flex:none}
 </style>
 </head>
 <body>
@@ -909,7 +914,7 @@ function render() {
         <div class="item" style="display:block"><b>Headings</b>
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Just for fun</h2>
-      <div class="set"><button class="item" data-sfx><span>Sounds<br><span class="muted" style="font-size:12px">Little clicks and chimes as you use Waltz (taps, updates, the PC turning off)</span></span><i class="switch ${sfxOn() ? 'on' : ''}"></i></button></div>
+      <div class="set"><button class="item" data-sfx><span>Sounds &amp; vibration<br><span class="muted" style="font-size:12px">Sounds ${sfxOn() ? 'on' : 'off'} · vibration ${hapticsOn() ? 'on' : 'off'}. How loud, which sounds, your own sounds</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
       <div class="set"><button class="item" data-pcmenu><span>Turn off the screen, shut down, update<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
@@ -1084,7 +1089,7 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-pickme]')) return pickForMe();
   if (t.closest('[data-wrapped]')) return openWrapped();
   if (t.closest('[data-pcmenu]')) return pcMenu();
-  if (t.closest('[data-sfx]')) { localStorage.setItem('sfx', sfxOn() ? '0' : '1'); if (sfxOn()) sfx('on'); return render(); }
+  if (t.closest('[data-sfx]')) return soundsSheet();
   if (t.closest('[data-screenoff]')) return pcScreenOff();
   if (t.closest('[data-tidy]')) return pcTidy();
   if (t.closest('[data-discord]')) { localStorage.setItem('discord', discordOn() ? '0' : '1'); tellDiscord(true); toast(discordOn() ? 'Discord shows what you play (while it is open on your PC)' : 'Discord no longer shows what you play'); return render(); }
@@ -2239,9 +2244,11 @@ const SOUNDS = {
   on: (T, N) => { N(0, 3000, .12, .01); T(880, .01, .06, { vol: .09 }); T(1320, .05, .09, { vol: .08 }); },
   off: (T, N) => { N(0, 2400, .12, .01); T(1100, .01, .06, { vol: .08 }); T(740, .05, .09, { vol: .07 }); },
   like: (T) => { T(880, 0, .09, { vol: .09, to: 1320 }); T(1760, .07, .18, { vol: .05 }); T(2637, .12, .22, { vol: .025 }); },
-  // "done": two quick glassy bell notes going up (its own sound, in the spirit of a payment chime)
-  success: (T) => [[1175, 0, .075], [1760, .085, .07]].forEach(([f, at, v]) => {
-    T(f, at, .7, { vol: v, attack: .002 }); T(f * 2, at, .28, { vol: v * .28, attack: .002 }); T(f * 3.01, at, .12, { vol: v * .1, attack: .002 }); }),
+  // "done": a short low note, then a bright one an octave up that rings on (its own sound)
+  success: (T) => {
+    T(1319, 0, .14, { vol: .07, attack: .002 }); T(659, 0, .1, { vol: .02, attack: .002 });
+    T(2637, .08, .75, { vol: .11, attack: .002 }); T(5274, .08, .3, { vol: .018, attack: .002 }); T(7911, .08, .12, { vol: .008, attack: .002 });
+  },
   party: (T) => [784, 988, 1175, 1568, 1976, 2349].forEach((f, i) => T(f, i * .05, .35, { vol: .06, type: i % 2 ? 'triangle' : 'sine' })),
   error: (T) => { T(233, 0, .12, { type: 'square', vol: .03 }); T(196, .14, .18, { type: 'square', vol: .03 }); },
   update: (T) => { T(392, 0, .35, { type: 'triangle', vol: .06, to: 1175 }); T(1568, .3, .2, { vol: .05 }); },
@@ -2251,12 +2258,79 @@ const SOUNDS = {
   swish: (T, N) => N(0, 900, .1, .2, 3200),
   hello: (T, N) => { N(0, 3000, .15, .012); N(.07, 2200, .15, .012); [523, 659, 784, 1047].forEach((f, i) => T(f, .14 + i * .05, .5, { vol: .05 })); },
 };
-function sfx(name) {
-  if (!sfxOn() || document.hidden || !SOUNDS[name]) return;
+const customSfx = new Map();   // name -> AudioBuffer: your own sounds, from data/sounds on the PC
+let customList = null;
+async function loadCustomSfx(force) {
+  if ((customList && !force) || !actx || !canStream()) return;
+  customList = [];
+  try { customList = (await (await api('/api/sounds')).json()).filter(n => SOUNDS[n]); } catch { return; }
+  for (const name of [...customSfx.keys()]) if (!customList.includes(name)) customSfx.delete(name);
+  for (const name of customList) {
+    try { const raw = await (await api('/api/sounds/' + encodeURIComponent(name) + '?t=' + Date.now())).arrayBuffer(); customSfx.set(name, await actx.decodeAudioData(raw)); } catch {}
+  }
+}
+/* Settings > Sounds: how loud, each sound on or off, and your own sound for any of them
+   (imported from the phone and kept on the PC, so every device plays it). */
+const SFX_NAMES = { tap: 'Tap', select: 'Choose a song', open: 'Open the player', close: 'Close the player', on: 'Switch on',
+  off: 'Switch off', like: 'Like a song', success: 'Done (updated, cleaned up)', party: 'Celebration', error: 'Something went wrong',
+  update: 'Update starts', tick: 'Loading tick', screen: 'PC screen off', power: 'PC shutting down', swish: 'Wrapped: next page', hello: 'Welcome (after logging in)' };
+let sfxPick = '';
+async function soundsSheet() {
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  const draw = () => {
+    const muted = sfxMuted(), on = sfxOn();
+    openSheet(`<div class="hdr" style="display:block"><b>Sounds &amp; vibration</b></div>
+      <button class="opt sfxrow" data-sfxall><b>${on ? '🔊' : '🔇'}</b><span style="flex:1;text-align:left">Sounds</span><i class="switch ${on ? 'on' : ''}"></i></button>
+      <button class="opt sfxrow" data-hapall><b>📳</b><span style="flex:1;text-align:left">Vibrate when you tap${isIOS ? '<br><span class="muted" style="font-size:12px">iPhones with iOS 18 or newer</span>' : ''}</span><i class="switch ${hapticsOn() ? 'on' : ''}"></i></button>
+      <div class="sfxvol"><span>🔈</span><input type="range" id="sfxVol" min="5" max="100" value="${sfxVol()}" aria-label="How loud"><span>🔊</span></div>
+      <div class="muted" style="font-size:12px;margin:2px 4px 10px">Tap ▶ to hear one. ⤒ uses your own sound (mp3, m4a or wav, a few seconds): it's kept on your PC for every device. ${canStream() ? '' : '<b>Your PC isn’t reachable, so you can’t import right now.</b>'}</div>
+      ${Object.entries(SFX_NAMES).map(([k, label]) => `<div class="sfxrow ${muted.has(k) ? 'muted' : ''}" data-k="${k}">
+        <button class="sfxb" data-play aria-label="Play">▶</button>
+        <span class="sfxn">${esc(label)}${customSfx.has(k) ? ' <em>yours</em>' : ''}</span>
+        ${customSfx.has(k) ? '<button class="sfxb" data-reset aria-label="Back to the Waltz sound">↺</button>' : ''}
+        <button class="sfxb" data-import aria-label="Use my own sound">⤒</button>
+        <i class="switch ${muted.has(k) ? '' : 'on'}" data-mute></i></div>`).join('')}
+      <input type="file" id="sfxFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" hidden>`);
+    $('#sfxVol').oninput = e => localStorage.setItem('sfxVol', e.target.value);
+    $('#sfxVol').onchange = () => sfx('success', true);
+    $('#sfxFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f && sfxPick) importSfx(sfxPick, f).then(draw); };
+  };
+  draw();
+  $('#sheet').onclick = async e => {
+    if (e.target.closest('[data-hapall]')) { localStorage.setItem('haptics', hapticsOn() ? '0' : '1'); return draw(); }
+    if (e.target.closest('[data-sfxall]')) { localStorage.setItem('sfx', sfxOn() ? '0' : '1'); if (sfxOn()) sfx('on'); return draw(); }
+    const row = e.target.closest('[data-k]'); if (!row) return;
+    const k = row.dataset.k;
+    if (e.target.closest('[data-play]')) return sfx(k, true);
+    if (e.target.closest('[data-mute]')) { const m = sfxMuted(); m.has(k) ? m.delete(k) : m.add(k); localStorage.setItem('sfxMute', JSON.stringify([...m])); return draw(); }
+    if (e.target.closest('[data-import]')) { if (!canStream()) return toast("Can't reach your PC"); sfxPick = k; return $('#sfxFile').click(); }
+    if (e.target.closest('[data-reset]')) {
+      try { await api('/api/sounds/' + k, { method: 'DELETE' }); customSfx.delete(k); sfx(k, true); toast('Back to the Waltz sound'); } catch { toast("Can't reach your PC"); }
+      return draw();
+    }
+  };
+  if (canStream()) { await loadCustomSfx(true); if ($('#sfxVol')) draw(); }
+}
+async function importSfx(k, f) {
+  if (f.size > 2e6) { sfx('error', true); return toast('That file is too big: pick one under 2 MB'); }
+  try {
+    const raw = await f.arrayBuffer();
+    const buf = await actx.decodeAudioData(raw.slice(0));          // (can this phone play it?)
+    const r = await api('/api/sounds/' + k, { method: 'PUT', headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name) }, body: raw });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'x');
+    customSfx.set(k, buf); sfx(k, true);
+    toast(buf.duration > 4 ? 'Saved (it plays the first 4 seconds)' : 'Your sound is saved');
+  } catch (e) { if (e.message !== 'login') { sfx('error', true); toast(e.message && e.message !== 'x' ? e.message : "Couldn't use that file: try an mp3 or m4a"); } }
+}
+const sfxVol = () => +(localStorage.getItem('sfxVol') ?? 70);          // 0-100 (70: as made)
+const sfxMuted = () => { try { return new Set(JSON.parse(localStorage.getItem('sfxMute') || '[]')); } catch { return new Set(); } };
+function sfx(name, preview) {
+  if (!SOUNDS[name] || (!preview && (!sfxOn() || document.hidden || sfxMuted().has(name)))) return;
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
     if (actx.state !== 'running') actx.resume().catch(() => {});
-    const t0 = actx.currentTime + .01, out = actx.createGain(); out.gain.value = 1.6; out.connect(actx.destination);
+    const level = Math.pow(sfxVol() / 70, 1.5);
+    const t0 = actx.currentTime + .01, out = actx.createGain(); out.gain.value = 1.6 * level; out.connect(actx.destination);
     const T = (f, at, dur, { type = 'sine', vol = .1, to = 0, attack = .004 } = {}) => {
       const o = actx.createOscillator(), g = actx.createGain(), s = t0 + at;
       o.type = type; o.frequency.setValueAtTime(f, s); if (to) o.frequency.exponentialRampToValueAtTime(to, s + dur);
@@ -2270,11 +2344,36 @@ function sfx(name) {
       g.gain.setValueAtTime(vol, s); g.gain.exponentialRampToValueAtTime(.0001, s + dur);
       src.connect(bp).connect(g).connect(out); src.start(s); src.stop(s + dur + .02);
     };
-    SOUNDS[name](T, N);
+    const own = customSfx.get(name);
+    if (own) {   // (your own sounds play at their own loudness, times the slider; never longer than 4 s)
+      const src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = level;
+      src.buffer = own; src.connect(g).connect(actx.destination); src.start(t0); src.stop(t0 + 4);
+    }
+    else SOUNDS[name](T, N);
+    loadCustomSfx();
     clearTimeout(actxIdle); actxIdle = setTimeout(() => actx?.state === 'running' && actx.suspend().catch(() => {}), 8000);
   } catch {}
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && actx?.state === 'running') actx.suspend().catch(() => {}); });
+/* Vibration on touch. Android: the vibration motor. iPhone (iOS 18 and newer): web apps can't vibrate,
+   but toggling a system switch gives a light haptic tick, so a hidden one is toggled on each tap. */
+const hapticsOn = () => localStorage.getItem('haptics') !== '0';
+let hapBusy = false;
+function haptic(force) {
+  if (!force && !hapticsOn()) return;
+  if (navigator.vibrate && !isIOS) return void navigator.vibrate(8);
+  if (!isIOS || hapBusy) return;
+  hapBusy = true;
+  try {
+    const l = document.createElement('label'); l.ariaHidden = 'true'; l.style.display = 'none';
+    l.innerHTML = '<input type="checkbox" switch>'; document.body.append(l); l.click(); l.remove();
+  } catch {}
+  hapBusy = false;
+}
+document.addEventListener('click', e => {   // (on the click: the iPhone only allows it during a tap)
+  if (hapBusy || !e.isTrusted) return;
+  if (e.target.closest('button, a, .row, .tile, .opt, [data-open], .switch, #fArt, #wrapped')) haptic();
+}, true);
 // a soft click on every tap (switches click on or off; songs make a "select" sound)
 document.addEventListener('pointerdown', e => {
   const el = e.target.closest('button, a, .row, .tile, .opt, [data-open], .switch');

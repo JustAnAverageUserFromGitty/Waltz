@@ -140,11 +140,19 @@ playing), **shut the PC down** (in 1 minute, so you can still cancel it from the
 updates, clean up, and show the PC log. Once the PC is off, only songs downloaded to the phone play
 until you turn it back on.
 
-## Sounds
+## Sounds & vibration
 
-Waltz makes small clicks and chimes as you use it: taps, opening the player, liking a song, ticks
-while the PC updates, a chime when it's done, a power-down when the PC turns off. Turn them off in
-Settings > Sounds. (On an iPhone they follow the silent switch.)
+Waltz makes small clicks and chimes as you use it (taps, opening the player, likes, ticks while the PC
+updates, a chime when it's done, a power-down when the PC turns off), and a light vibration on each tap.
+Settings > Sounds & vibration:
+
+- turn sounds or vibration on and off, and set how loud the sounds are
+- tap ▶ to hear any sound, and switch single sounds off
+- tap ⤒ to use **your own sound** for any of them (an mp3, m4a or wav from your phone, a few seconds
+  long). It's saved on the PC in `data/sounds` (for example `success.mp3`), so every device plays it.
+  ↺ puts the Waltz sound back. You can also copy files into that folder yourself.
+
+On an iPhone, vibration needs iOS 18 or newer, and the sounds follow the silent switch.
 
 ## Waltz Wrapped
 
