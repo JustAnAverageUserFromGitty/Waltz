@@ -173,7 +173,7 @@ the tempo and key itself from its copy of the song (both are estimates), and kee
 `data/songinfo.json`.
 
 It also gives a **vibe** ("Low cortisol, everything's easy", "Night drive", "Villain era"...). That's
-Waltz's own guess from the tempo and key, not something it looked up. Under **On the internet** are the
+Waltz's own guess from the tempo and key, not something it looked up. Under **Trends online** are the
 trends a song was part of (TikTok sounds, memes, viral comebacks), when its Wikipedia article mentions them.
 
 Tap **Edit** on that screen to change any of it: fix the tempo or key when the PC's guess is off, pick

@@ -2084,14 +2084,17 @@ async function showAbout(t) {
     const li = (arr, own) => arr.map(f => `<li>${esc(f)}${own ? ' <span class="mine">you</span>' : ''}</li>`).join('');
     const facts = (w?.facts || []).filter(f => !hide.has(f)), trends = (w?.trends || []).filter(f => !hide.has(f));
     const myFacts = mine.facts || [], myTrends = mine.trends || [], shFacts = (shd.facts || []).filter(f => !myFacts.includes(f)), shTrends = (shd.trends || []).filter(f => !myTrends.includes(f)), about = w && !hide.has(w.about) ? w.about : '';
-    const factsPart = (w || myFacts.length || shFacts.length) ? `<h3>${w?.kind === 'artist' ? 'About ' + esc(t.artist) : 'Fun facts'}</h3>${about ? `<p>${esc(about)}</p>` : ''}${facts.length || myFacts.length || shFacts.length ? `<ul>${li(myFacts, true)}${li(shFacts)}${li(facts)}</ul>` : ''}`
+    const artistPage = w?.kind === 'artist', songFacts = artistPage ? [] : facts, anyFact = myFacts.length || shFacts.length || songFacts.length;
+    const trendsPart = trends.length || myTrends.length || shTrends.length ? `<h3>Trends online</h3><ul>${li(myTrends, true)}${li(shTrends)}${li(trends)}</ul>` : '';
+    const factsPart = anyFact ? `<h3>Fun facts</h3><ul>${li(myFacts, true)}${li(shFacts)}${li(songFacts)}</ul>`
       : !canStream() ? '<p class="muted">Tempo, key and fun facts come from your PC, which isn\'t reachable right now.</p>'
-      : wait ? '<h3>Fun facts</h3><p class="muted">Looking it up…</p>' : '<h3>Fun facts</h3><p class="muted">Wikipedia has nothing on this one.</p>';
+      : wait && !w ? '<h3>Fun facts</h3><p class="muted">Looking it up…</p>' : '<h3>Fun facts</h3><p class="muted">None yet. Tap Edit to add your own.</p>';
+    const authorPart = w && (about || (artistPage && facts.length)) ? `<h3>${artistPage ? 'About ' + esc(t.artist) : 'Who made it'}</h3>${about ? `<p>${esc(about)}</p>` : ''}${artistPage && facts.length ? `<ul>${li(facts)}</ul>` : ''}` : '';
     sh.innerHTML = `<div class="hdr"><div class="cov" style="width:48px;height:48px;background-image:url('${artSrc(t)}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span>${esc(t.artist)}</span></div></div>${d && canStream() ? '<button class="aedit" data-edit>Edit</button>' : ''}</div>
       <div class="achips">${chip('Tempo', d?.bpm ? d.bpm + ' BPM' : '')}${chip('Key', d?.key)}</div>
       ${d?.vibe ? `<div class="vibe"><small>Vibe</small><b>${esc(d.vibe)}</b><i>${mine.vibe ? 'Your pick' : shd.vibe ? 'Hand-picked' : 'Waltz\'s guess from the tempo and key'}</i></div>` : ''}
       <div class="about"><h3>You &amp; this song</h3><p>${plays ? `You've played it ${plays} time${plays === 1 ? '' : 's'}` : 'Your first time playing it'}${first ? `, first on ${new Date(first).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}.</p>
-      ${factsPart}${trends.length || myTrends.length || shTrends.length ? `<h3>On the internet</h3><ul>${li(myTrends, true)}${li(shTrends)}${li(trends)}</ul>` : ''}${w ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>` : ''}</div>`;
+      ${trendsPart}${factsPart}${authorPart}${w ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>` : ''}</div>`;
     const e = sh.querySelector('[data-edit]'); if (e) e.onclick = () => editAbout(t, d, draw);
     return true;
   };
