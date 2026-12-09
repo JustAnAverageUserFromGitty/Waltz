@@ -177,7 +177,7 @@ Waltz's own guess from the tempo and key, not something it looked up. Under **On
 trends a song was part of (TikTok sounds, memes, viral comebacks), when its Wikipedia article mentions them.
 
 Tap **Edit** on that screen to change any of it: fix the tempo or key when the PC's guess is off, pick
-your own vibe, add your own fun facts and trends, or hide a Wikipedia line that's wrong. Your changes are
+your own feel and vibe, add your own fun facts and trends, or hide a Wikipedia line that's wrong. Your changes are
 saved on the PC (in `data/songinfo.json`), so every device sees them, and a new lookup never undoes them.
 
 **Fun facts for everyone.** `facts.json` comes with Waltz and its updates, so everyone using your Waltz

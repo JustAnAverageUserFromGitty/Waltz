@@ -3194,6 +3194,8 @@ def info_view(have, shared=None):
     if mine.get("bpm") or mine.get("key") or shared.get("bpm") or shared.get("key"):
         if have.get("bpm"):
             have["feel"] = feel_word(have["bpm"], (have.get("key") or "").split(" ")[-1])
+    if mine.get("feel") or shared.get("feel"):
+        have["feel"] = mine.get("feel") or shared["feel"]
     return have
 
 
@@ -3464,7 +3466,7 @@ def edit_song_info(vid):
         mine["bpm"] = bpm
     if text(d.get("key"), 20) in keys:
         mine["key"] = text(d.get("key"), 20)
-    for k, n in (("vibe", 60),):
+    for k, n in (("vibe", 60), ("feel", 24)):
         if text(d.get(k), n):
             mine[k] = text(d.get(k), n)
     for k, n in (("facts", 10), ("trends", 10), ("hide", 20)):
@@ -3488,12 +3490,12 @@ def export_facts():
         t, a = (i.get("name") or ["", ""])[:2]
         x = by.pop(vid, None) or by.pop(song_key(t, a), None) or {}
         x.update(id=vid, title=t or x.get("title", ""), artist=a or x.get("artist", ""))
-        for k in ("bpm", "key", "vibe", "facts", "trends", "hide"):
+        for k in ("bpm", "key", "feel", "vibe", "facts", "trends", "hide"):
             if i["mine"].get(k):
                 x[k] = i["mine"][k]
         by[vid] = x
         mine_n += 1
-    order = ("id", "title", "artist", "bpm", "key", "vibe", "facts", "trends", "hide")
+    order = ("id", "title", "artist", "bpm", "key", "feel", "vibe", "facts", "trends", "hide")
     songs = sorted(({k: x[k] for k in order if x.get(k)} for x in by.values()),
                    key=lambda x: (plain(x.get("artist")), plain(x.get("title"))))
     body = "{\n  \"songs\": [\n" + ",\n".join("    " + json.dumps(x, ensure_ascii=False) for x in songs) + "\n  ]\n}\n"
