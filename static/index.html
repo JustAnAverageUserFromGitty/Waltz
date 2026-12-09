@@ -2235,7 +2235,7 @@ function snowCheck() {
    something opens, a chime when something worked, ticks while the PC updates, a power-down when
    it shuts off. Quiet, short, and they mix with your music. Settings > Sounds turns them off. */
 const sfxOn = () => localStorage.getItem('sfx') !== '0';
-let actx = null, actxIdle, noiseBuf = null, lastTapSfx = 0;
+let actx = null, actxIdle, noiseBuf = null, lastTapSfx = 0, sfxUntil = 0;
 /* Each sound is a tiny tune: a crisp tick to start, wooden "plucks" (like a marimba), glassy bells,
    quick little runs and slides, and a short echo so it sparkles. H: T tone, N noise, P pluck, B bell. */
 let tickTock = 0;
@@ -2345,14 +2345,14 @@ function sfx(name, preview) {
       if (lp) { const fl = actx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = lp; node = node.connect(fl); }
       if (vib) { const l = actx.createOscillator(), d = actx.createGain(); l.frequency.value = 6; d.gain.value = f * vib; l.connect(d).connect(o.frequency); l.start(s); l.stop(s + dur + .03); }
       node.connect(g).connect(out); if (echo) g.connect(wet);
-      o.start(s); o.stop(s + dur + .03);
+      o.start(s); o.stop(s + dur + .03); sfxUntil = Math.max(sfxUntil, s + dur);
     };
     const N = (at, freq, vol, dur, to = 0) => {   // a burst of filtered noise: the "click" in a click
       if (!noiseBuf) { noiseBuf = actx.createBuffer(1, actx.sampleRate * .5, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
       const src = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain(), s = t0 + at;
       src.buffer = noiseBuf; bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.setValueAtTime(freq, s); if (to) bp.frequency.exponentialRampToValueAtTime(to, s + dur);
       g.gain.setValueAtTime(vol, s); g.gain.exponentialRampToValueAtTime(.0001, s + dur);
-      src.connect(bp).connect(g).connect(out); src.start(s); src.stop(s + dur + .02);
+      src.connect(bp).connect(g).connect(out); src.start(s); src.stop(s + dur + .02); sfxUntil = Math.max(sfxUntil, s + dur);
     };
     const P = (f, at, vol = .1, dur = .2, echo = false) => {   // a wooden pluck: the note, a bright overtone, a tiny knock
       T(f, at, dur, { vol, attack: .001, echo }); T(f * 4, at, dur * .22, { vol: vol * .35, attack: .001, echo });
@@ -2365,11 +2365,18 @@ function sfx(name, preview) {
     const own = customSfx.get(name);
     if (own) {   // (your own sounds play at their own loudness, times the slider; never longer than 4 s)
       const src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = level;
-      src.buffer = own; src.connect(g).connect(actx.destination); src.start(t0); src.stop(t0 + 4);
+      src.buffer = own; src.connect(g).connect(actx.destination); src.start(t0); src.stop(t0 + 4); sfxUntil = Math.max(sfxUntil, t0 + Math.min(4, own.duration));
     }
     else SOUNDS[name]({ T, N, P, B });
     loadCustomSfx();
-    clearTimeout(actxIdle); actxIdle = setTimeout(() => actx?.state === 'running' && actx.suspend().catch(() => {}), 8000);
+    // Stop the sound engine the moment the sound (and its echo) is over: while it runs, even silent,
+    // iOS counts the app as playing audio and shows it in the Dynamic Island.
+    const quiet = () => {
+      if (!actx || actx.state !== 'running') return;
+      const left = sfxUntil + .45 - actx.currentTime;
+      if (left > 0) actxIdle = setTimeout(quiet, left * 1000 + 30); else actx.suspend().catch(() => {});
+    };
+    clearTimeout(actxIdle); actxIdle = setTimeout(quiet, Math.max(0, sfxUntil + .45 - actx.currentTime) * 1000 + 30);
   } catch {}
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && actx?.state === 'running') actx.suspend().catch(() => {}); });
