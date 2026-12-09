@@ -949,7 +949,7 @@ function render() {
         <div class="item" style="display:block"><b>Headings</b>
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Just for fun</h2>
-      <div class="set"><button class="item" data-sfx><span>Sounds &amp; vibration<br><span class="muted" style="font-size:12px">Sounds ${sfxOn() ? 'on' : 'off'} · vibration ${hapticsOn() ? 'on' : 'off'}. How loud, which sounds, your own sounds</span></span><span class="muted">›</span></button></div>
+      <div class="set"><button class="item" data-sfx><span>Sounds<br><span class="muted" style="font-size:12px">${sfxOn() ? 'On' : 'Off'} · Little clicks and chimes as you use Waltz. How loud, which ones, or your own sounds</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
       <div class="set"><button class="item" data-pcmenu><span>Turn off the screen, shut down, update<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
@@ -2400,10 +2400,8 @@ async function soundsSheet() {
   actx = actx || new (window.AudioContext || window.webkitAudioContext)();
   const draw = () => {
     const muted = sfxMuted(), on = sfxOn();
-    openSheet(`<div class="hdr" style="display:block"><b>Sounds &amp; vibration</b></div>
+    openSheet(`<div class="hdr" style="display:block"><b>Sounds</b></div>
       <button class="opt sfxrow" data-sfxall><b>${on ? '🔊' : '🔇'}</b><span style="flex:1;text-align:left">Sounds</span><i class="switch ${on ? 'on' : ''}"></i></button>
-      <button class="opt sfxrow" data-hapall><b>📳</b><span style="flex:1;text-align:left">Vibrate when you tap${isIOS ? '<br><span class="muted" style="font-size:12px">iPhones with iOS 18 or newer</span>' : ''}</span><i class="switch ${hapticsOn() ? 'on' : ''}"></i></button>
-      <button class="opt sfxrow" data-haptest><b>✋</b><span style="flex:1;text-align:left">Test vibration<br><span class="muted" style="font-size:12px">Tap: you should feel a small tick${isIOS ? ' (iPhone: also needs Settings › Sounds & Haptics › System Haptics on)' : ''}</span></span></button>
       ${isIOS ? `<button class="opt sfxrow" data-sfxalways><b>🏝️</b><span style="flex:1;text-align:left">Sounds even when no music plays<br><span class="muted" style="font-size:12px">iPhones show the Dynamic Island for every sound then, so it pops on and off</span></span><i class="switch ${sfxWithMusic() ? '' : 'on'}"></i></button>` : ''}
       <div class="sfxvol"><span>🔈</span><input type="range" id="sfxVol" min="5" max="100" value="${sfxVol()}" aria-label="How loud"><span>🔊</span></div>
       <div class="muted" style="font-size:12px;margin:2px 4px 10px">Tap ▶ to hear one. ⤒ uses your own sound (mp3, m4a or wav, a few seconds): it's kept on your PC for every device. ${canStream() ? '' : '<b>Your PC isn’t reachable, so you can’t import right now.</b>'}</div>
@@ -2420,9 +2418,7 @@ async function soundsSheet() {
   };
   draw();
   $('#sheet').onclick = async e => {
-    if (e.target.closest('[data-haptest]')) return;   // (the tap itself vibrates, through the click handler)
     if (e.target.closest('[data-sfxalways]')) { localStorage.setItem('sfxAlways', sfxWithMusic() ? '1' : '0'); return draw(); }
-    if (e.target.closest('[data-hapall]')) { localStorage.setItem('haptics', hapticsOn() ? '0' : '1'); return draw(); }
     if (e.target.closest('[data-sfxall]')) { localStorage.setItem('sfx', sfxOn() ? '0' : '1'); if (sfxOn()) sfx('on'); return draw(); }
     const row = e.target.closest('[data-k]'); if (!row) return;
     const k = row.dataset.k;
@@ -2508,29 +2504,6 @@ function sfx(name, preview) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && actx?.state === 'running') actx.suspend().catch(() => {}); });
 audio.addEventListener('pause', () => { if (actx?.state === 'running') setTimeout(() => audio.paused && actx?.state === 'running' && actx.suspend().catch(() => {}), 800); });
-/* Vibration on touch. Android: the vibration motor. iPhone (iOS 18 and newer): web apps can't vibrate,
-   but toggling a system switch gives a light haptic tick, so a hidden one is toggled on each tap. */
-const hapticsOn = () => localStorage.getItem('haptics') !== '0';
-let hapBusy = false, hapEl = null;
-function haptic(force) {
-  if (!force && !hapticsOn()) return;
-  if (navigator.vibrate && !isIOS) return void navigator.vibrate(8);
-  if (!isIOS || hapBusy) return;
-  hapBusy = true;
-  try {   // (a real, on-page switch, just invisible: newer iOS ignores one that isn't shown at all)
-    if (!hapEl) {
-      hapEl = document.createElement('label'); hapEl.setAttribute('aria-hidden', 'true');
-      hapEl.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;overflow:hidden;pointer-events:none;z-index:-1';
-      hapEl.innerHTML = '<input type="checkbox" switch tabindex="-1" style="margin:0">'; document.body.append(hapEl);
-    }
-    hapEl.click();
-  } catch {}
-  hapBusy = false;
-}
-document.addEventListener('click', e => {   // (on the click: the iPhone only allows it during a tap)
-  if (hapBusy || !e.isTrusted) return;
-  if (e.target.closest('button, a, .row, .tile, .opt, [data-open], .switch, #fArt, #wrapped')) haptic();
-}, true);
 // a soft click on every tap (switches click on or off; songs make a "select" sound)
 document.addEventListener('pointerdown', e => {
   const el = e.target.closest('button, a, .row, .tile, .opt, [data-open], .switch');
