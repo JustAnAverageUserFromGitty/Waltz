@@ -3723,13 +3723,45 @@ def stream_through(vid, fmt):
 def screen_off():
     """Turn off the PC's monitors (asked for from the phone). Runs the 'Waltz Screen Off' task,
     which runs as the person logged in, since this background service can't reach the screen."""
+    if sys.platform == "darwin":                       # a Mac can do it straight away
+        r = subprocess.run(["pmset", "displaysleepnow"], capture_output=True, text=True)
+        return (jsonify(ok=True), 200) if r.returncode == 0 else (jsonify(error="Couldn't turn the screen off"), 500)
     if sys.platform != "win32":
-        return jsonify(error="Only works on Windows"), 501
-    import subprocess
+        return jsonify(error="Only works on Windows and Macs"), 501
     r = subprocess.run(["schtasks", "/run", "/tn", "Waltz Screen Off"], capture_output=True, text=True,
                        creationflags=0x08000000)
     if r.returncode != 0:
         return jsonify(error="Run start.bat once more to set this up"), 500
+    return jsonify(ok=True)
+
+
+# Shutting the PC down from the phone: in a minute, so it can still be called off (from the phone,
+# or on Windows with "shutdown /a"). Waltz can't turn the PC back on: that's the power button.
+shutdown_timer = None
+
+
+@app.post("/api/pc/shutdown")
+def pc_shutdown():
+    global shutdown_timer
+    cancel = bool((request.get_json(silent=True) or {}).get("cancel"))
+    if sys.platform == "win32":
+        cmd = ["shutdown", "/a"] if cancel else \
+            ["shutdown", "/s", "/t", "60", "/c", "Waltz: your phone asked to shut down this PC in 1 minute."]
+        r = subprocess.run(cmd, capture_output=True, text=True, creationflags=0x08000000)
+        if r.returncode != 0 and not cancel:
+            return jsonify(error="Windows didn't let Waltz shut the PC down"), 500
+    elif sys.platform == "darwin":
+        if shutdown_timer:
+            shutdown_timer.cancel()
+            shutdown_timer = None
+        if not cancel:
+            shutdown_timer = threading.Timer(60, lambda: subprocess.run(
+                ["osascript", "-e", 'tell application "System Events" to shut down']))
+            shutdown_timer.daemon = True
+            shutdown_timer.start()
+    else:
+        return jsonify(error="Only works on Windows and Macs"), 501
+    log("Shutdown called off (from the phone)" if cancel else "Shutting the PC down in 1 minute (asked for from the phone)")
     return jsonify(ok=True)
 
 

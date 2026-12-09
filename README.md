@@ -133,6 +133,19 @@ installed on the PC.
 To refresh the Mutopia catalogue: `python tools/mutopia_index.py path/to/MutopiaProject` (a checkout
 of github.com/MutopiaProject/MutopiaProject).
 
+## Your PC from the phone
+
+The ⏻ button at the top of Home (or Settings > Your PC) can **turn off the PC's screen** (the music keeps
+playing), **shut the PC down** (in 1 minute, so you can still cancel it from the same menu), check for
+updates, clean up, and show the PC log. Once the PC is off, only songs downloaded to the phone play
+until you turn it back on.
+
+## Sounds
+
+Waltz makes small clicks and chimes as you use it: taps, opening the player, liking a song, ticks
+while the PC updates, a chime when it's done, a power-down when the PC turns off. Turn them off in
+Settings > Sounds. (On an iPhone they follow the silent switch.)
+
 ## Waltz Wrapped
 
 Your year in music, like Spotify Wrapped: tap **Your Waltz Wrapped** on Home (or Settings > Waltz Wrapped).

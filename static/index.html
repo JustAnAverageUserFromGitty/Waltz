@@ -441,6 +441,7 @@ const mb = b => (b / 1048576).toFixed(b > 1e9 ? 0 : 1) + ' MB';
 const slim = t => ({ id: t.id, title: t.title, artist: t.artist, album: t.album || '', duration: t.duration || 0, art: t.art || '', video: t.video || null });
 const uid = () => Math.random().toString(36).slice(2, 10);
 const ICON = {
+  power: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>',
   listen: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>',
@@ -580,8 +581,8 @@ $('#loginForm').onsubmit = async e => {
   try {
     const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('#pw').value }) });
     const d = await r.json();
-    if (!r.ok) { $('#loginErr').textContent = d.error || 'Login failed'; return; }
-    $('#login').classList.remove('show'); $('#pw').value = '';
+    if (!r.ok) { sfx('error'); $('#loginErr').textContent = d.error || 'Login failed'; return; }
+    $('#login').classList.remove('show'); $('#pw').value = ''; sfx('hello');
     await syncLib(); render(); loadMix(); checkUpdate();
   } catch { $('#loginErr').textContent = "Can't reach your PC"; }
 };
@@ -699,7 +700,7 @@ addEventListener('focus', () => pullLib());
 const isLiked = id => lib.liked.some(t => t.id === id);
 function toggleLike(t) {
   if (isLiked(t.id)) { const k = lib.liked.findIndex(x => x.id === t.id), was = lib.liked[k]; lib.liked = lib.liked.filter(x => x.id !== t.id); toast('Removed from Liked Songs', () => { if (!isLiked(t.id)) lib.liked.splice(k, 0, was); }); }
-  else { lib.liked.unshift(slim(t)); markAdded(t); autoSave(t); toast('Added to Liked Songs'); }
+  else { lib.liked.unshift(slim(t)); markAdded(t); autoSave(t); sfx('like'); toast('Added to Liked Songs'); }
   save(); render(); updateNow();
 }
 function addRecent(t) { lib.recent = [slim(t), ...lib.recent.filter(x => x.id !== t.id)].slice(0, 300); lib.lastPlayed[t.id] = Date.now(); lib.plays = lib.plays || {}; lib.plays[t.id] = (lib.plays[t.id] || 0) + 1; lib.log = [...(lib.log || []), [t.id, Date.now()]].slice(-3000); save(); surprise(t); if (lib.plays[t.id] >= 3) setTimeout(smartDownloads, 15000); }
@@ -837,7 +838,7 @@ function render() {
     const tiles = [getPl('liked'), ...(rep.tracks.length ? [rep] : []), ...(saved.size ? [getPl('downloads')] : []), ...lib.playlists].slice(0, 8);
     const off = !canStream(), dl = downloadedTracks().slice(0, 20), top = topSongs();
     const playable = ts => off ? ts.filter(t => saved.has(t.id)) : ts;
-    m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button id="verpill" data-update class="${verState.isNew ? 'new' : ''}">${esc(verState.label)}</button><button class="iconbtn" data-settings style="color:var(--ink)">${ICON.gear}</button></div></div>
+    m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button id="verpill" data-update class="${verState.isNew ? 'new' : ''}">${esc(verState.label)}</button>${off ? '' : `<button class="iconbtn" data-pcmenu style="color:var(--ink)" aria-label="Your PC">${ICON.power}</button>`}<button class="iconbtn" data-settings style="color:var(--ink)">${ICON.gear}</button></div></div>
       ${off ? '' : `<button class="pickme" data-pickme>${ICON.play.replace('<svg', '<svg width="22" height="22"')}<span>Play something for me<br><small>${home?.mixes?.length ? 'From your mixes' : 'Picked by YouTube Music'} · keeps going on its own</small></span></button>`}
       ${off || (lib.log || []).length < 5 ? '' : `<button class="wrapbtn" data-wrapped><span class="wrstar">✦</span><span>Your Waltz Wrapped<br><small>Your top songs, artists and more of ${new Date().getFullYear()}</small></span></button>`}
       <div class="grid">${tiles.map(p => `<button class="tile" data-open="${p.id}">${plCover(p)}<span>${esc(p.name)}</span></button>`).join('')}</div>
@@ -908,8 +909,10 @@ function render() {
         <div class="item" style="display:block"><b>Headings</b>
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Just for fun</h2>
+      <div class="set"><button class="item" data-sfx><span>Sounds<br><span class="muted" style="font-size:12px">Little clicks and chimes as you use Waltz (taps, updates, the PC turning off)</span></span><i class="switch ${sfxOn() ? 'on' : ''}"></i></button></div>
       <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
+      <div class="set"><button class="item" data-pcmenu><span>Turn off the screen, shut down, update<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
       <div class="set"><button class="item" data-pclog><span>PC log<br><span class="muted" style="font-size:12px">What your PC has been doing, like why a song didn't play. Copy it to send to whoever helps you</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-backups><span>Library backups<br><span class="muted" style="font-size:12px">Your PC saves your liked songs and playlists every day they change. Bring back a playlist, or everything, from any of the last 30 days</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-tidy><span>Clean up the PC<br><span class="muted" style="font-size:12px">Removes what Waltz no longer needs from the PC: old folders, old logs, pictures and songs past their limits. (Waltz also does this every 6 hours.)</span></span><span class="muted">🧹</span></button></div>
@@ -1080,6 +1083,8 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-autosave]')) { localStorage.setItem('autosave', autoSaveOn() ? '0' : '1'); toast(autoSaveOn() ? 'Songs you play, like or add will be saved' : 'Songs will stream — tap Download to save'); return render(); }
   if (t.closest('[data-pickme]')) return pickForMe();
   if (t.closest('[data-wrapped]')) return openWrapped();
+  if (t.closest('[data-pcmenu]')) return pcMenu();
+  if (t.closest('[data-sfx]')) { localStorage.setItem('sfx', sfxOn() ? '0' : '1'); if (sfxOn()) sfx('on'); return render(); }
   if (t.closest('[data-screenoff]')) return pcScreenOff();
   if (t.closest('[data-tidy]')) return pcTidy();
   if (t.closest('[data-discord]')) { localStorage.setItem('discord', discordOn() ? '0' : '1'); tellDiscord(true); toast(discordOn() ? 'Discord shows what you play (while it is open on your PC)' : 'Discord no longer shows what you play'); return render(); }
@@ -1548,8 +1553,8 @@ async function pcTidy() {
   toast('Cleaning up the PC…');
   try {
     const r = await api('/api/tidy', { method: 'POST' }); const d = await r.json().catch(() => ({}));
-    if (!r.ok) return toast("Couldn't clean up the PC");
-    toast(d.kept_back && d.kept_back.length ? `Freed ${d.freed_mb} MB — delete ${d.kept_back.join(', ')} in data by hand`
+    if (!r.ok) { sfx('error'); return toast("Couldn't clean up the PC"); }
+    sfx('success'); toast(d.kept_back && d.kept_back.length ? `Freed ${d.freed_mb} MB — delete ${d.kept_back.join(', ')} in data by hand`
       : `Freed ${d.freed_mb} MB — Waltz now uses ${d.data_mb} MB on the PC`);
   } catch (e) { if (e.message !== 'login') toast("Can't reach your PC"); }
 }
@@ -1557,7 +1562,7 @@ async function pcScreenOff() {
   if (!canStream()) return toast("Can't reach your PC");
   try {
     const r = await api('/api/screen-off', { method: 'POST' }); const d = await r.json().catch(() => ({}));
-    toast(r.ok ? 'PC screen off — the music keeps playing' : (d.error || "Couldn't turn the screen off"));
+    sfx(r.ok ? 'screen' : 'error'); toast(r.ok ? 'PC screen off — the music keeps playing' : (d.error || "Couldn't turn the screen off"));
   } catch (e) { if (e.message !== 'login') toast("Can't reach your PC"); }
 }
 function showSleep() {
@@ -2097,7 +2102,7 @@ function wrSlides(d) {
 }
 function wrShow(i) {
   if (!wr) return;
-  i = Math.max(0, Math.min(wr.slides.length - 1, i)); wr.i = i;
+  i = Math.max(0, Math.min(wr.slides.length - 1, i)); if (wr.i !== i) sfx('swish'); wr.i = i;
   const el = $('#wrapped'), sl = wr.slides[i];
   el.classList.remove('held');
   el.innerHTML = `<div class="wrbars">${wr.slides.map((x, k) => `<i class="${k < i ? 'done' : k === i ? 'on' + (x.stay ? ' stay' : '') : ''}"><b></b></i>`).join('')}</div>
@@ -2167,6 +2172,7 @@ function wrShare() {
    Hidden on purpose. Confetti on milestones, snow on winter songs, a record player, and a few more. */
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function confetti(n = 120) {
+  sfx('party');
   if (calm()) return;
   const fx = $('#fx'), cols = ['#f9c74f', '#f94144', '#90be6d', '#4f6bdc', '#f8961e', '#43aa8b', '#e3c88d', '#b14fdc', '#ffffff'];
   for (let i = 0; i < n; i++) {
@@ -2218,6 +2224,102 @@ function snowCheck() {
     if (k === code.length) { k = 0; confetti(); toast('Cheat code accepted: unlimited skips 😎'); }
   });
 })();
+
+/* ================= sounds =================
+   Little UI sounds, made on the spot (no sound files): a soft click when you tap, a pop when
+   something opens, a chime when something worked, ticks while the PC updates, a power-down when
+   it shuts off. Quiet, short, and they mix with your music. Settings > Sounds turns them off. */
+const sfxOn = () => localStorage.getItem('sfx') !== '0';
+let actx = null, actxIdle, noiseBuf = null, lastTapSfx = 0;
+const SOUNDS = {
+  tap: (T, N) => { N(0, 3400, .16, .012); T(1500, 0, .03, { vol: .05, to: 900 }); },
+  select: (T, N) => { N(0, 2600, .14, .012); T(620, 0, .07, { type: 'triangle', vol: .11, to: 700 }); T(930, .045, .1, { type: 'triangle', vol: .09 }); },
+  open: (T) => { T(520, 0, .08, { type: 'triangle', vol: .1 }); T(780, .05, .12, { type: 'triangle', vol: .09 }); },
+  close: (T) => { T(720, 0, .07, { type: 'triangle', vol: .09 }); T(480, .045, .1, { type: 'triangle', vol: .08 }); },
+  on: (T, N) => { N(0, 3000, .12, .01); T(880, .01, .06, { vol: .09 }); T(1320, .05, .09, { vol: .08 }); },
+  off: (T, N) => { N(0, 2400, .12, .01); T(1100, .01, .06, { vol: .08 }); T(740, .05, .09, { vol: .07 }); },
+  like: (T) => { T(880, 0, .09, { vol: .09, to: 1320 }); T(1760, .07, .18, { vol: .05 }); T(2637, .12, .22, { vol: .025 }); },
+  success: (T) => [1047, 1319, 1568, 2093].forEach((f, i) => { T(f, i * .065, .4, { vol: .07 - i * .008 }); T(f * 2, i * .065, .12, { vol: .015 }); }),
+  party: (T) => [784, 988, 1175, 1568, 1976, 2349].forEach((f, i) => T(f, i * .05, .35, { vol: .06, type: i % 2 ? 'triangle' : 'sine' })),
+  error: (T) => { T(233, 0, .12, { type: 'square', vol: .03 }); T(196, .14, .18, { type: 'square', vol: .03 }); },
+  update: (T) => { T(392, 0, .35, { type: 'triangle', vol: .06, to: 1175 }); T(1568, .3, .2, { vol: .05 }); },
+  tick: (T, N) => { N(0, 4200, .1, .008); T(2200, 0, .015, { vol: .03 }); },
+  screen: (T) => { T(660, 0, .1, { vol: .08 }); T(440, .09, .3, { vol: .07, to: 330 }); },
+  power: (T) => { [880, 660, 440].forEach((f, i) => T(f, i * .11, .16, { type: 'triangle', vol: .08 })); T(330, .33, .6, { vol: .08, to: 82 }); },
+  swish: (T, N) => N(0, 900, .1, .2, 3200),
+  hello: (T, N) => { N(0, 3000, .15, .012); N(.07, 2200, .15, .012); [523, 659, 784, 1047].forEach((f, i) => T(f, .14 + i * .05, .5, { vol: .05 })); },
+};
+function sfx(name) {
+  if (!sfxOn() || document.hidden || !SOUNDS[name]) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== 'running') actx.resume().catch(() => {});
+    const t0 = actx.currentTime + .01, out = actx.createGain(); out.gain.value = 1.6; out.connect(actx.destination);
+    const T = (f, at, dur, { type = 'sine', vol = .1, to = 0, attack = .004 } = {}) => {
+      const o = actx.createOscillator(), g = actx.createGain(), s = t0 + at;
+      o.type = type; o.frequency.setValueAtTime(f, s); if (to) o.frequency.exponentialRampToValueAtTime(to, s + dur);
+      g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(.0001, s + dur);
+      o.connect(g).connect(out); o.start(s); o.stop(s + dur + .03);
+    };
+    const N = (at, freq, vol, dur, to = 0) => {   // a burst of filtered noise: the "click" in a click
+      if (!noiseBuf) { noiseBuf = actx.createBuffer(1, actx.sampleRate * .3, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      const src = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain(), s = t0 + at;
+      src.buffer = noiseBuf; bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.setValueAtTime(freq, s); if (to) bp.frequency.exponentialRampToValueAtTime(to, s + dur);
+      g.gain.setValueAtTime(vol, s); g.gain.exponentialRampToValueAtTime(.0001, s + dur);
+      src.connect(bp).connect(g).connect(out); src.start(s); src.stop(s + dur + .02);
+    };
+    SOUNDS[name](T, N);
+    clearTimeout(actxIdle); actxIdle = setTimeout(() => actx?.state === 'running' && actx.suspend().catch(() => {}), 8000);
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && actx?.state === 'running') actx.suspend().catch(() => {}); });
+// a soft click on every tap (switches click on or off; songs make a "select" sound)
+document.addEventListener('pointerdown', e => {
+  const el = e.target.closest('button, a, .row, .tile, .opt, [data-open], .switch');
+  if (!el || e.target.closest('#wrapped, input') || Date.now() - lastTapSfx < 40) return;
+  lastTapSfx = Date.now();
+  const sw = el.querySelector?.('.switch');
+  if (sw) return sfx(sw.classList.contains('on') ? 'off' : 'on');
+  if (el.matches('.row[data-list], .row[data-q], [data-pickme], #bPlay, #mPlay') && !e.target.closest('[data-more], [data-qrm]')) return sfx('select');
+  sfx('tap');
+}, true);
+let fullWas = $('#full').classList.contains('open');
+new MutationObserver(() => {   // the player sliding up and down
+  const open = $('#full').classList.contains('open');
+  if (open !== fullWas) { fullWas = open; sfx(open ? 'open' : 'close'); }
+}).observe($('#full'), { attributes: true, attributeFilter: ['class'] });
+
+/* ================= your PC =================
+   The power button at the top of Home: turn the PC's screen off, shut it down, update Waltz. */
+let shutdownAt = 0;
+function pcMenu() {
+  const pending = shutdownAt > Date.now();
+  sheetOpts(`<div class="hdr" style="display:block"><b>Your PC</b><div class="muted" style="font-size:13px;margin-top:4px">${canStream() ? (pending ? `Shutting down in ${Math.ceil((shutdownAt - Date.now()) / 1000)} s` : 'Connected · Waltz ' + esc(verState.label.replace(/^v/, '').replace(' · Update', ''))) : 'Not reachable right now'}</div></div>`, [
+    ['☾', 'Turn off the screen (the music keeps playing)', pcScreenOff],
+    pending ? ['✕', 'Cancel the shutdown', cancelShutdown] : ['⏻', 'Shut down the PC', pcShutdown],
+    ['⟳', verState.isNew ? 'Update Waltz now' : 'Check for updates', doUpdate],
+    ['🧹', 'Clean up the PC', pcTidy],
+    ['≡', 'PC log', showPcLog],
+  ]);
+}
+async function pcShutdown() {
+  if (!canStream()) { sfx('error'); return toast("Can't reach your PC"); }
+  if (!confirm('Shut down your PC in 1 minute? Waltz stops working until you turn the PC back on (only songs downloaded to this phone will play).')) return;
+  try {
+    const r = await api('/api/pc/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { sfx('error'); return toast(d.error || "Couldn't shut the PC down"); }
+    shutdownAt = Date.now() + 60000; sfx('power');
+    toast('PC shuts down in 1 minute · tap ⏻ to cancel');
+  } catch (e) { if (e.message !== 'login') { sfx('error'); toast("Can't reach your PC"); } }
+}
+async function cancelShutdown() {
+  try {
+    const r = await api('/api/pc/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"cancel":true}' });
+    if (!r.ok) throw new Error('x');
+    shutdownAt = 0; sfx('on'); toast('Shutdown cancelled');
+  } catch (e) { if (e.message !== 'login') { sfx('error'); toast("Couldn't reach your PC to cancel it"); } }
+}
 
 /* ================= look ================= */
 const THEMES = {
@@ -2332,23 +2434,23 @@ const pill = text => { const p = $('#verpill'); if (p) p.textContent = text; };
 async function doUpdate() {
   if (updating) return;
   if (!canStream()) return toast("Can't reach your PC");
-  updating = true; pill('Checking…'); toast('Checking for updates…');
+  updating = true; pill('Checking…'); toast('Checking for updates…'); sfx('tick');
   try {
     const r = await api('/api/update', { method: 'POST' }); const d = await r.json();
     if (d.state === 'restarting') {
-      toast(`Updating to Waltz ${d.name} — the PC restarts, about 20 seconds`); pill('Updating…');
+      toast(`Updating to Waltz ${d.name} — the PC restarts, about 20 seconds`); pill('Updating…'); sfx('update');
       await new Promise(z => setTimeout(z, 4000));
       for (let i = 0; i < 45; i++) {          // wait for Waltz to be back on the PC (up to ~90 s)
         const up = await fetch('/api/ping', { cache: 'no-store' }).then(x => x.ok).catch(() => false);
         if (up) break;
-        await new Promise(z => setTimeout(z, 2000));
+        sfx('tick'); await new Promise(z => setTimeout(z, 2000));   // (a little tick while it loads)
       }
-    } else if (d.state === 'off' || d.state === 'error') { toast(d.msg); return; }
+    } else if (d.state === 'off' || d.state === 'error') { sfx('error'); toast(d.msg); return; }
     const v = await fetch('/api/version', { cache: 'no-store' }).then(x => x.ok ? x.json() : null).catch(() => null);
-    if (v && v.v && v.v !== APP_VER && !APP_VER.startsWith('__')) { toast(`Updated to Waltz ${v.running || v.name}`); newVer = v.v; return reloadPage(); }
-    showVer(v);
+    if (v && v.v && v.v !== APP_VER && !APP_VER.startsWith('__')) { sfx('success'); toast(`Updated to Waltz ${v.running || v.name}`); newVer = v.v; await new Promise(z => setTimeout(z, 900)); return reloadPage(); }
+    showVer(v); sfx('success');
     toast(d.state === 'latest' ? `You have the newest version: Waltz ${v ? v.running || v.name : d.name}` : `Updated to Waltz ${v ? v.running || v.name : d.name}`);
-  } catch (e) { if (e.message !== 'login') toast("Couldn't update — is your PC on?"); }
+  } catch (e) { if (e.message !== 'login') { sfx('error'); toast("Couldn't update — is your PC on?"); } }
   finally { updating = false; const p = $('#verpill'); if (p) { p.textContent = verState.label; p.classList.toggle('new', verState.isNew); } }
 }
 async function checkUpdate() {
