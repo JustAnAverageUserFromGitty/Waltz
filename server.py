@@ -3213,6 +3213,15 @@ def feel_word(bpm, mode):
     return "Mellow" if bpm < 90 else "Feel-good" if bpm < 120 else "Upbeat"
 
 
+def vibe_word(bpm, mode):
+    """The kind of moment a song fits, as people put it online. A guess from tempo and key, not a fact."""
+    if mode == "minor":
+        return ("3 a.m. in your feelings" if bpm < 80 else "Night drive" if bpm < 105
+                else "Main character, rainy window" if bpm < 125 else "Villain era")
+    return ("Low cortisol, slow Sunday" if bpm < 85 else "Low cortisol, everything's easy" if bpm < 110
+            else "Main character walk" if bpm < 128 else "Gym, no days off" if bpm < 150 else "Zoomies")
+
+
 def make_feel(vid, path):
     try:
         d = song_feel(song_samples(path, 11025), 11025)
@@ -3230,6 +3239,12 @@ FACT_WORDS = re.compile(
     r"million|first|best[- ]selling|inspired|wrote|written|sampl|viral|TikTok|covered|Guinness|banned|longest|"
     r"fastest|most[- ]streamed|Hot 100|Billboard|ranked|Rolling Stone|dedicated|recorded|years? old|youngest|"
     r"originally|nickname|meme|soundtrack|film|Super Bowl|Eurovision", re.I)
+# Where a song went viral: TikTok sounds, memes, edits, "aesthetic" videos... Wikipedia's articles
+# usually say so further down (Legacy, In popular culture), not in the intro.
+TREND_WORDS = re.compile(
+    r"TikTok|viral|meme|trend|challenge|Reels|Instagram|YouTube Shorts|Vine\b|lip[- ]?sync|sped[- ]up|slowed|"
+    r"resurg|renewed popularity|internet|social media|edits?\b|aesthetic|dance craze|user-generated|"
+    r"soundtrack(?:ed)? (?:to|for) (?:videos|clips)|used in (?:\w+ ){0,3}videos", re.I)
 ABBREV_END = re.compile(r"(?:\b(?:[A-Z]\.){1,3}|\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Vol|No|feat|ft|vs|Op|approx|Nos)\.)$")
 
 
@@ -3295,17 +3310,30 @@ def wiki_facts(title, artist):
                 break
     if not page:
         return None
-    got = wiki_api({"action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1, "redirects": 1,
+    got = wiki_api({"action": "query", "prop": "extracts", "explaintext": 1, "redirects": 1,
                     "titles": page})["query"]["pages"][0]
-    lines = sentences(got.get("extract") or "")
+    text = got.get("extract") or ""
+    intro, _, body = text.partition("\n==")
+    lines = sentences(intro)
     if not lines:
         return None
     rest = lines[1:]
     good = [s for s in rest if FACT_WORDS.search(s)]
     good = sorted(good, key=lambda s: -len(FACT_WORDS.findall(s)))[:3]
     facts = [s for s in rest if s in good] or rest[:2]
+    trends = []
+    if kind == "song":                             # the whole article, minus its lists of references
+        body = re.split(r"\n==+ ?(?:References|Notes|External links|See also|Track ?listings?|Personnel|"
+                        r"Credits(?: and personnel)?|Charts|Certifications|Release history) ?==+", "\n==" + body)[0]
+        body = "\n".join(l for l in body.split("\n") if not l.lstrip().startswith("=="))
+        seen = set(facts)
+        for x in sentences(intro) + sentences(body):
+            if x not in seen and len(TREND_WORDS.findall(x)) and not re.search(r"\bchart|Billboard|peaked", x):
+                seen.add(x)
+                trends.append(x)
+        trends = sorted(trends, key=lambda x: -len(TREND_WORDS.findall(x)))[:2]
     name = got.get("title") or page
-    return {"kind": kind, "page": name, "about": lines[0], "facts": facts[:3],
+    return {"kind": kind, "page": name, "about": lines[0], "facts": facts[:3], "trends": trends,
             "url": "https://en.wikipedia.org/wiki/" + requests.utils.quote(name.replace(" ", "_"))}
 
 
@@ -3340,7 +3368,10 @@ def about_song(vid):
             f = request.args.get("f", "opus")
             keep_copy(vid, f if f in FORMATS else "opus")
             wait = True
-    stale = "wiki" in have and have["wiki"] is None and time.time() - (have.get("wiki_at") or 0) > 30 * 86400
+    stale = ("wiki" in have and have["wiki"] is None and time.time() - (have.get("wiki_at") or 0) > 30 * 86400)\
+        or (have.get("wiki") and have["wiki"].get("kind") == "song" and "trends" not in have["wiki"])
+    if "bpm" in have and have.get("bpm"):
+        have["vibe"] = vibe_word(have["bpm"], (have.get("key") or "").split(" ")[-1])
     if title and ("wiki" not in have or stale) and time.time() - wiki_tried.get(vid, 0) > 600:
         if vid not in wiki_jobs:
             wiki_jobs.add(vid)

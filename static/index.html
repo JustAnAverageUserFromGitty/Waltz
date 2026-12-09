@@ -296,6 +296,7 @@ button.offbadge{color:var(--gold2)}
 #fFeel{border:0;background:none;color:var(--gold2);font:600 11px var(--sans);letter-spacing:.04em;padding:2px 8px;border-radius:10px;background:#ffffff0f}
 .achips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
 .achip{background:var(--card2);border-radius:12px;padding:10px 8px;text-align:center}.achip small{display:block;color:var(--sub);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.achip b{font-size:16px}
+.vibe{background:linear-gradient(120deg,rgba(201,71,95,.22),rgba(30,163,122,.18));border-radius:12px;padding:10px 12px;margin:-4px 0 14px}.vibe small{display:block;color:var(--sub);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.vibe b{display:block;font-size:16px;margin:2px 0}.vibe i{color:var(--sub);font-size:11.5px}
 .about h3{font-family:var(--serif);font-weight:400;font-size:19px;margin:14px 0 6px}.about p,.about li{font-size:14px;line-height:1.5;color:#e6dccb}
 .about ul{padding-left:18px;margin:6px 0}.about li{margin:4px 0}.about a{color:var(--gold2);font-size:14px;display:inline-block;margin:8px 0 4px}
 /* ---- Waltz Wrapped ---- */
@@ -2068,8 +2069,9 @@ async function showAbout(t) {
     const wait = !d || d.wait, w = d?.wiki, chip = (k, v) => `<div class="achip"><small>${k}</small><b>${esc(v || (wait ? '…' : '—'))}</b></div>`;
     sh.innerHTML = `<div class="hdr"><div class="cov" style="width:48px;height:48px;background-image:url('${artSrc(t)}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span>${esc(t.artist)}</span></div></div></div>
       <div class="achips">${chip('Tempo', d?.bpm ? d.bpm + ' BPM' : '')}${chip('Key', d?.key)}${chip('Feel', d?.feel)}</div>
+      ${d?.vibe ? `<div class="vibe"><small>Vibe</small><b>${esc(d.vibe)}</b><i>Waltz's guess from the tempo and key</i></div>` : ''}
       <div class="about"><h3>You &amp; this song</h3><p>${plays ? `You've played it ${plays} time${plays === 1 ? '' : 's'}` : 'Your first time playing it'}${first ? `, first on ${new Date(first).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}.</p>
-      ${w ? `<h3>${w.kind === 'artist' ? 'About ' + esc(t.artist) : 'Fun facts'}</h3><p>${esc(w.about)}</p>${w.facts?.length ? `<ul>${w.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>`
+      ${w ? `<h3>${w.kind === 'artist' ? 'About ' + esc(t.artist) : 'Fun facts'}</h3><p>${esc(w.about)}</p>${w.facts?.length ? `<ul>${w.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}${w.trends?.length ? `<h3>On the internet</h3><ul>${w.trends.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>`
         : !canStream() ? '<p class="muted">Tempo, key and fun facts come from your PC, which isn\'t reachable right now.</p>'
         : wait ? '<h3>Fun facts</h3><p class="muted">Looking it up…</p>' : '<h3>Fun facts</h3><p class="muted">Wikipedia has nothing on this one.</p>'}</div>`;
     return true;

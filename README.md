@@ -172,6 +172,10 @@ its tempo, key and feel, how often you've played it, and a few fun facts from Wi
 the tempo and key itself from its copy of the song (both are estimates), and keeps them in
 `data/songinfo.json`.
 
+It also gives a **vibe** ("Low cortisol, everything's easy", "Night drive", "Villain era"...). That's
+Waltz's own guess from the tempo and key, not something it looked up. Under **On the internet** are the
+trends a song was part of (TikTok sounds, memes, viral comebacks), when its Wikipedia article mentions them.
+
 There are also a few hidden surprises. Have fun finding them.
 
 ## Event songs
