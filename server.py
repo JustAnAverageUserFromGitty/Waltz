@@ -415,6 +415,10 @@ def put_library():
                 backup(server)                               # (the day's first change: how it was before)
             rev += 1
             lib_write(rev, merged)
+        try:
+            diary_add(merged)                                # (every play, kept for Wrapped)
+        except Exception as e:
+            log(f"couldn't write down plays for Wrapped: {e}")
     return jsonify(rev=rev, lib=merged)
 
 
@@ -2932,6 +2936,420 @@ def pulse(vid):
     return jsonify(wait=True), 202
 
 
+# ======================= Waltz Wrapped =======================
+# Every play is written down for good in data/plays.jsonl (the library keeps only the last few
+# thousand, for "On repeat"), with the song's name, so Wrapped can look back over a whole year:
+# your top songs and artists, how long you listened, when, and what kind of listener you are.
+DIARY = DATA / "plays.jsonl"
+diary_lock = threading.Lock()
+_diary_keys = None
+ARTIST_SPLIT = re.compile(r"\s*(?:,(?!\s*the\b)|&|\s+x\s+|\bfeat\.?\s|\bft\.?\s|\bwith\s)\s*", re.I)
+
+
+def main_artist(a):
+    return (ARTIST_SPLIT.split(a or "")[0] or "").strip()
+
+
+def diary_read():
+    out = []
+    try:
+        with open(DIARY, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("at"), (int, float)):
+                    out.append(e)
+    except OSError:
+        pass
+    return out
+
+
+def diary_add(lib):
+    """Write down plays the diary doesn't have yet (from any device's library)."""
+    global _diary_keys
+    plays = [(e[0], int(e[1])) for e in lib.get("log") or []
+             if isinstance(e, list) and len(e) == 2 and isinstance(e[0], str) and isinstance(e[1], (int, float))]
+    if not plays:
+        return
+    with diary_lock:
+        if _diary_keys is None:
+            _diary_keys = {(e["id"], int(e["at"])) for e in diary_read()}
+        new = sorted({p for p in plays if p not in _diary_keys}, key=lambda p: p[1])
+        if not new:
+            return
+        known = {}
+        for t in (lib.get("recent") or []) + (lib.get("liked") or []) + \
+                [t for p in lib.get("playlists") or [] if isinstance(p, dict) for t in p.get("tracks") or []]:
+            if isinstance(t, dict) and t.get("id") and t.get("title"):
+                known.setdefault(t["id"], t)
+        with open(DIARY, "a", encoding="utf-8") as f:
+            for vid, at in new:
+                t = known.get(vid) or {}
+                f.write(json.dumps({"id": vid, "at": at, "title": t.get("title") or "", "artist": t.get("artist") or "",
+                                    "art": t.get("art") or "", "dur": int(t.get("duration") or 0)}, ensure_ascii=False) + "\n")
+                _diary_keys.add((vid, at))
+
+
+LISTENERS = {   # what kind of listener you are
+    "owl": ("The Night Owl", "🦉", "Your music comes alive after dark: {night}% of your plays were between 10 pm and 5 am."),
+    "bird": ("The Early Bird", "🌅", "You start the day with music: {morning}% of your plays were before noon."),
+    "loyal": ("The Loyalist", "🔁", "When you love a song, you really love it: “{top}” was {share}% of everything you played."),
+    "explorer": ("The Explorer", "🧭", "Always after something new: {songs} different songs from {artists} artists."),
+    "hype": ("The Hype Machine", "⚡", "You like it fast: your songs average {bpm} BPM."),
+    "dreamer": ("The Daydreamer", "☁️", "You like it slow and easy: your songs average {bpm} BPM."),
+    "fan": ("The Superfan", "⭐", "{artist} is your artist: {ashare}% of your plays."),
+    "main": ("The Main Character", "🎬", "Every day has a soundtrack, and you pick it: {plays} plays and counting."),
+}
+
+
+def wrapped(span, year, month, tz):
+    """Your listening in one year, one month or all time (tz: your time zone, in minutes from UTC)."""
+    entries = diary_read()
+    meta = {}
+    for e in entries:                       # each song's name and picture (the latest that has them)
+        if e.get("title"):
+            meta[e["id"]] = e
+    first_ever = {}
+    for e in entries:
+        first_ever[e["id"]] = min(first_ever.get(e["id"], e["at"]), e["at"])
+    local = lambda at: time.gmtime(at / 1000 + tz * 60)
+    years = sorted({local(e["at"]).tm_year for e in entries}, reverse=True)
+    picked = []
+    for e in entries:
+        lt = local(e["at"])
+        if e["id"] in meta and (span == "all" or lt.tm_year == year and (span == "year" or lt.tm_mon == month)):
+            picked.append((e, lt))
+    picked.sort(key=lambda p: p[0]["at"])
+    label = "All time" if span == "all" else str(year) if span == "year" else \
+        time.strftime("%B", (2000, month, 1, 0, 0, 0, 0, 1, 0)) + f" {year}"
+    base = {"span": span, "year": year, "month": month, "label": label, "years": years}
+    if len(picked) < 5:
+        return {**base, "empty": True, "plays": len(picked)}
+
+    def song(vid, **more):
+        m = meta[vid]
+        return {"id": vid, "title": m["title"], "artist": m.get("artist") or "", "art": m.get("art") or "",
+                "duration": m.get("dur") or 0, **more}
+
+    plays = len(picked)
+    secs_ = sum(min(meta[e["id"]].get("dur") or 210, 900) for e, _ in picked)
+    by_song = collections.Counter(e["id"] for e, _ in picked)
+    by_artist, artist_song = collections.Counter(), {}
+    for e, _ in picked:
+        a = main_artist(meta[e["id"]].get("artist"))
+        if a:
+            by_artist[a] += 1
+            artist_song.setdefault(a, collections.Counter())[e["id"]] += 1
+    top_songs = [song(v, n=n) for v, n in by_song.most_common(5)]
+    top_artists = [{"name": a, "n": n, "art": meta[artist_song[a].most_common(1)[0][0]].get("art") or ""}
+                   for a, n in by_artist.most_common(5)]
+    days = collections.Counter(time.strftime("%Y-%m-%d", lt) for _, lt in picked)
+    peak_day, peak_n = max(days.items(), key=lambda d: (d[1], d[0]))
+    weekdays = collections.Counter(lt.tm_wday for _, lt in picked)
+    weekday = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][weekdays.most_common(1)[0][0]]
+    part = lambda h: "morning" if 5 <= h < 12 else "afternoon" if 12 <= h < 17 else "evening" if 17 <= h < 22 else "night"
+    parts = collections.Counter(part(lt.tm_hour) for _, lt in picked)
+    share = {k: round(100 * parts.get(k, 0) / plays) for k in ("morning", "afternoon", "evening", "night")}
+    hours = collections.Counter(lt.tm_hour for _, lt in picked)
+    # longest run of days in a row with music
+    ordinals = sorted({int((e["at"] / 1000 + tz * 60) // 86400) for e, _ in picked})
+    streak = run = 1
+    for a, b in zip(ordinals, ordinals[1:]):
+        run = run + 1 if b - a == 1 else 1
+        streak = max(streak, run)
+    # the song you couldn't stop playing: most plays of one song in one day
+    per_day = collections.Counter((e["id"], time.strftime("%Y-%m-%d", lt)) for e, lt in picked)
+    (ob_id, ob_day), ob_n = per_day.most_common(1)[0]
+    start = picked[0][0]["at"]
+    new_songs = sum(1 for v in by_song if first_ever.get(v, 0) >= start) if span != "all" else len(by_song)
+    with info_lock:
+        bpms = {v: (INFO.get(v) or {}).get("bpm") for v in by_song}
+    bpms = {v: b for v, b in bpms.items() if b}
+    tempo = None
+    if bpms and sum(by_song[v] for v in bpms) >= 3:
+        avg = round(sum(bpms[v] * by_song[v] for v in bpms) / sum(by_song[v] for v in bpms))
+        fast, slow = max(bpms, key=bpms.get), min(bpms, key=bpms.get)
+        tempo = {"avg": avg, "songs": len(bpms), "fast": song(fast, bpm=bpms[fast]), "slow": song(slow, bpm=bpms[slow])}
+    # what kind of listener: the trait that stands out most
+    top_share = round(100 * top_songs[0]["n"] / plays)
+    a_share = round(100 * top_artists[0]["n"] / plays) if top_artists else 0
+    traits = [("owl", share["night"] / 30), ("bird", share["morning"] / 45),
+              ("loyal", top_share / 18 if plays >= 20 else 0),
+              ("fan", a_share / 40 if len(by_artist) >= 3 else 0),
+              ("explorer", (len(by_song) / plays) / 0.75 if len(by_song) >= 25 else 0)]
+    if tempo:
+        traits += [("hype", tempo["avg"] / 128 if tempo["avg"] >= 124 else 0),
+                   ("dreamer", 92 / tempo["avg"] if tempo["avg"] <= 95 else 0)]
+    kind, strength = max(traits, key=lambda t: t[1])
+    if strength < 1:
+        kind = "main"
+    name, emoji, about = LISTENERS[kind]
+    about = about.format(night=share["night"], morning=share["morning"], top=top_songs[0]["title"], share=top_share,
+                         songs=len(by_song), artists=len(by_artist), bpm=tempo["avg"] if tempo else 0,
+                         artist=top_artists[0]["name"] if top_artists else "", ashare=a_share, plays=plays)
+    fav = max(share, key=share.get)
+    return {**base, "plays": plays, "minutes": round(secs_ / 60), "songs": len(by_song), "artists": len(by_artist),
+            "new_songs": new_songs, "top_songs": top_songs, "top_artists": top_artists,
+            "first": song(picked[0][0]["id"], at=picked[0][0]["at"]),
+            "peak_day": {"date": peak_day, "n": peak_n}, "weekday": weekday, "parts": share, "fav_part": fav,
+            "hour": hours.most_common(1)[0][0], "streak": streak, "days": len(days),
+            "obsession": song(ob_id, n=ob_n, date=ob_day), "tempo": tempo,
+            "type": {"key": kind, "name": name, "emoji": emoji, "about": about}}
+
+
+@app.get("/api/wrapped")
+def wrapped_api():
+    now = time.localtime()
+    span = request.args.get("span", "year")
+    if span not in ("year", "month", "all"):
+        span = "year"
+    try:
+        year = int(request.args.get("y") or now.tm_year)
+        month = min(12, max(1, int(request.args.get("m") or now.tm_mon)))
+        tz = max(-900, min(900, int(request.args.get("tz") or -time.timezone // 60)))
+    except ValueError:
+        abort(400)
+    return jsonify(wrapped(span, year, month, tz))
+
+
+# ======================= about a song: BPM, key and fun facts =======================
+# The PC measures each song's tempo and key from its copy of it (a few seconds, once), and looks the
+# song up on Wikipedia for a few fun facts. All of it is kept in data/songinfo.json.
+INFO_FILE = DATA / "songinfo.json"
+info_lock = threading.Lock()
+try:
+    INFO = json.loads(INFO_FILE.read_text("utf-8"))
+    if not isinstance(INFO, dict):
+        INFO = {}
+except Exception:
+    INFO = {}
+feel_jobs: set = set()
+wiki_jobs: set = set()
+wiki_tried: dict = {}        # vid -> when Wikipedia couldn't be reached (tried again later)
+KEYS = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
+# how strongly each note of the scale belongs to a major and a minor key (Krumhansl & Kessler)
+MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+
+
+def info_set(vid, **kw):
+    with info_lock:
+        INFO[vid] = {**(INFO.get(vid) or {}), **kw}
+        tmp = INFO_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(INFO, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        os.replace(tmp, INFO_FILE)
+
+
+def song_feel(x, sr):
+    """Tempo (BPM) and key of a song, from its samples (mono, sample rate sr)."""
+    import numpy as np
+    if len(x) < sr * 8:
+        return {}
+    # tempo: how often the sound "starts" again (spectral flux), and which beat length repeats best
+    n, hop = 1024, 128
+    fps = sr / hop
+    count = (len(x) - n) // hop
+    win = np.hanning(n).astype("float32")
+    flux = np.zeros(count, "float32")
+    prev = None
+    for a in range(0, count, 4096):
+        starts = np.arange(a, min(count, a + 4096)) * hop
+        mag = np.log1p(100 * np.abs(np.fft.rfft(x[starts[:, None] + np.arange(n)] * win, axis=1)))
+        before = np.vstack([prev if prev is not None else mag[:1], mag[:-1]])
+        flux[a:a + len(starts)] = np.maximum(0, mag - before).sum(1)
+        prev = mag[-1:]
+    w = int(fps)
+    o = flux - np.convolve(flux, np.ones(w) / w, mode="same")
+    o = np.maximum(o, 0)
+    o -= o.mean()
+    f = np.fft.rfft(o, 2 * len(o))
+    ac = np.fft.irfft(np.abs(f) ** 2)[:len(o)]
+    ac /= ac[0] or 1
+    lags = np.arange(int(fps * 60 / 200), int(fps * 60 / 55) + 1)
+    bpm_of = fps * 60 / lags
+    prior = np.exp(-0.5 * (np.log2(bpm_of / 120) / 0.9) ** 2)
+    # a beat also repeats at 2 and 4 beats: count those too, so the beat itself wins over its halves
+    harm = ac[lags] + 0.5 * ac[np.minimum(2 * lags, len(ac) - 1)] + 0.25 * ac[np.minimum(4 * lags, len(ac) - 1)]
+    score = harm * prior
+    i = int(np.argmax(score))
+    lag = float(lags[i])
+    if 0 < i < len(lags) - 1:                      # between two lags: the peak's true place
+        y0, y1, y2 = score[i - 1], score[i], score[i + 1]
+        d = y0 - 2 * y1 + y2
+        if d:
+            lag += 0.5 * (y0 - y2) / d
+    bpm = 60 * fps / lag
+    # key: how much of each of the 12 notes sounds through the song, against the major and minor keys
+    n2, hop2 = 8192, 4096
+    count2 = (len(x) - n2) // hop2
+    freqs = np.fft.rfftfreq(n2, 1 / sr)
+    band = (freqs > 65) & (freqs < 2000)
+    pc = (np.round(12 * np.log2(freqs[band] / 440) + 69).astype(int)) % 12
+    chroma = np.zeros(12)
+    win2 = np.hanning(n2).astype("float32")
+    for a in range(0, count2, 256):
+        starts = np.arange(a, min(count2, a + 256)) * hop2
+        mag = np.abs(np.fft.rfft(x[starts[:, None] + np.arange(n2)] * win2, axis=1))[:, band]
+        c = np.zeros((len(starts), 12))
+        for k in range(12):
+            c[:, k] = mag[:, pc == k].sum(1)
+        c /= c.max(1, keepdims=True) + 1e-9           # each moment counts the same, loud or soft
+        chroma += c.sum(0)
+    best = None
+    for k in range(12):
+        for mode, prof in (("major", MAJOR), ("minor", MINOR)):
+            r = float(np.corrcoef(chroma, np.roll(prof, k))[0, 1])
+            if not best or r > best[0]:
+                best = (r, k, mode)
+    _, k, mode = best
+    return {"bpm": int(round(bpm)), "key": f"{KEYS[k]} {mode}", "mode": mode}
+
+
+def feel_word(bpm, mode):
+    if mode == "minor":
+        return "Moody" if bpm < 90 else "Bittersweet" if bpm < 120 else "Intense"
+    return "Mellow" if bpm < 90 else "Feel-good" if bpm < 120 else "Upbeat"
+
+
+def make_feel(vid, path):
+    try:
+        d = song_feel(song_samples(path, 11025), 11025)
+        info_set(vid, bpm=d.get("bpm") or 0, key=d.get("key") or "",
+                 feel=feel_word(d["bpm"], d["mode"]) if d.get("bpm") else "")
+    except Exception as e:
+        log(f"couldn't measure the tempo of {vid}: {e}")
+        info_set(vid, bpm=0, key="", feel="")
+    finally:
+        feel_jobs.discard(vid)
+
+
+FACT_WORDS = re.compile(
+    r"number[- ]one|No\. ?1\b|peaked|charts?\b|record|Grammy|Brit Award|award|certified|platinum|diamond|billion|"
+    r"million|first|best[- ]selling|inspired|wrote|written|sampl|viral|TikTok|covered|Guinness|banned|longest|"
+    r"fastest|most[- ]streamed|Hot 100|Billboard|ranked|Rolling Stone|dedicated|recorded|years? old|youngest|"
+    r"originally|nickname|meme|soundtrack|film|Super Bowl|Eurovision", re.I)
+ABBREV_END = re.compile(r"(?:\b(?:[A-Z]\.){1,3}|\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Vol|No|feat|ft|vs|Op|approx|Nos)\.)$")
+
+
+def wiki_api(params):
+    r = requests.get("https://en.wikipedia.org/w/api.php", timeout=10,
+                     params={**params, "format": "json", "formatversion": 2},
+                     headers={"User-Agent": "Waltz music player (self-hosted)"})
+    r.raise_for_status()
+    return r.json()
+
+
+def plain(s):
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower().replace("&", "and")).strip()
+
+
+def song_core(title, artist):
+    t = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", title or "")
+    t = re.sub(r"\s+(?:feat|ft)\.?\s.*$", "", t, flags=re.I)
+    if " - " in t:                                    # "Artist - Song"
+        a, b = t.split(" - ", 1)
+        t = b if plain(main_artist(artist)) and plain(main_artist(artist)) in plain(a) else a
+    return t.strip(" -–\"'")
+
+
+def sentences(text):
+    out = []
+    for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"“‘'])", re.sub(r"\s+", " ", text or "").strip()):
+        if out and ABBREV_END.search(out[-1]):
+            out[-1] += " " + s
+        else:
+            out.append(s)
+    return [s for s in out if 25 <= len(s) <= 320]
+
+
+def wiki_facts(title, artist):
+    """A Wikipedia page about the song (or else its artist): what it is, and a few fun facts."""
+    core, who = song_core(title, artist), main_artist(artist)
+    page, kind = None, "song"
+    if core:
+        found = wiki_api({"action": "query", "list": "search", "srsearch": f"{core} {who} song".strip(),
+                          "srlimit": 8, "srprop": "snippet"})["query"]["search"]
+        for r in found:
+            name = r["title"]
+            m = re.match(r"^(.*?)\s*\(([^)]*)\)$", name)
+            bare, why = (m.group(1), m.group(2).lower()) if m else (name, "")
+            snip = plain(re.sub(r"<[^>]+>", "", r.get("snippet", "")))
+            if plain(bare) != plain(core) or "album" in why or "film" in why or "novel" in why:
+                continue
+            if (why and ("song" in why or "single" in why or plain(who) in plain(why)))\
+                    or (plain(who) and plain(who) in snip) or re.search(r"\b(song|single|composition|piece)\b", snip):
+                page = name
+                break
+    if not page and who:
+        kind = "artist"
+        found = wiki_api({"action": "query", "list": "search", "srsearch": who, "srlimit": 5,
+                          "srprop": "snippet"})["query"]["search"]
+        for r in found:
+            bare = re.sub(r"\s*\([^)]*\)$", "", r["title"])
+            snip = plain(re.sub(r"<[^>]+>", "", r.get("snippet", "")))
+            if plain(bare) == plain(who) and re.search(r"\b(singer|rapper|band|musician|composer|songwriter|"
+                                                        r"producer|group|duo|dj|artist|record)", snip):
+                page = r["title"]
+                break
+    if not page:
+        return None
+    got = wiki_api({"action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1, "redirects": 1,
+                    "titles": page})["query"]["pages"][0]
+    lines = sentences(got.get("extract") or "")
+    if not lines:
+        return None
+    rest = lines[1:]
+    good = [s for s in rest if FACT_WORDS.search(s)]
+    good = sorted(good, key=lambda s: -len(FACT_WORDS.findall(s)))[:3]
+    facts = [s for s in rest if s in good] or rest[:2]
+    name = got.get("title") or page
+    return {"kind": kind, "page": name, "about": lines[0], "facts": facts[:3],
+            "url": "https://en.wikipedia.org/wiki/" + requests.utils.quote(name.replace(" ", "_"))}
+
+
+def make_wiki(vid, title, artist):
+    try:
+        info_set(vid, wiki=wiki_facts(title, artist), wiki_at=int(time.time()))
+    except Exception as e:
+        wiki_tried[vid] = time.time()
+        log(f"couldn't look up {title!r} on Wikipedia: {e}")
+    finally:
+        wiki_jobs.discard(vid)
+
+
+@app.get("/api/about/<vid>")
+def about_song(vid):
+    """BPM, key, feel and fun facts ({"wait": true} while some of it is still being worked out).
+    auto=1: just what's known or can be worked out without fetching the song."""
+    if not ID_RE.match(vid):
+        abort(404)
+    title, artist = request.args.get("t", ""), request.args.get("a", "")
+    with info_lock:
+        have = dict(INFO.get(vid) or {})
+    wait = False
+    if "bpm" not in have:
+        src = cached(vid, "webm") or cached(vid, "m4a")
+        if src:
+            if vid not in feel_jobs:
+                feel_jobs.add(vid)
+                pulse_pool.submit(make_feel, vid, src)
+            wait = True
+        elif request.args.get("auto") != "1":     # the PC needs the song first
+            f = request.args.get("f", "opus")
+            keep_copy(vid, f if f in FORMATS else "opus")
+            wait = True
+    stale = "wiki" in have and have["wiki"] is None and time.time() - (have.get("wiki_at") or 0) > 30 * 86400
+    if title and ("wiki" not in have or stale) and time.time() - wiki_tried.get(vid, 0) > 600:
+        if vid not in wiki_jobs:
+            wiki_jobs.add(vid)
+            threading.Thread(target=make_wiki, args=(vid, title, artist), daemon=True).start()
+        wait = True
+    have.pop("wiki_at", None)
+    return jsonify(**have, wait=wait)
+
+
 # ======================= sheet music (classical) =======================
 # Classical pieces get their printed sheet music, the whole score to scroll through.
 # The app says what the song is (title, artist, album); the PC finds the piece in the free Mutopia
@@ -3557,6 +3975,7 @@ if __name__ == "__main__":
     if os.environ.get("WALTZ_NO_POT") != "1":
         threading.Thread(target=pot_keeper, daemon=True).start()
     threading.Thread(target=tidy_keeper, daemon=True).start()
+    threading.Thread(target=lambda: diary_add(lib_read()[1]), daemon=True).start()   # (plays from before Wrapped)
     try:   # the Waltz app's icon on the PC (Waltz Control > 7 puts the app on the desktop)
         ico = DATA / "waltz.ico"
         if not ico.exists():

@@ -133,6 +133,25 @@ installed on the PC.
 To refresh the Mutopia catalogue: `python tools/mutopia_index.py path/to/MutopiaProject` (a checkout
 of github.com/MutopiaProject/MutopiaProject).
 
+## Waltz Wrapped
+
+Your year in music, like Spotify Wrapped: tap **Your Waltz Wrapped** on Home (or Settings > Waltz Wrapped).
+It shows your minutes listened, first song, top songs and artists, when you listen, your longest streak,
+your average tempo and your listening personality, then a summary you can share as a picture.
+Switch between this month, this year, earlier years or all time on the first page.
+Tap to go forward, tap the left side to go back, hold to pause.
+
+The PC keeps every play in `data/plays.jsonl` (minutes are worked out from the songs' lengths).
+
+## About this song
+
+The player shows each song's **BPM and key** under the seek bar. Tap them, or ⋯ > About this song, for
+its tempo, key and feel, how often you've played it, and a few fun facts from Wikipedia. The PC measures
+the tempo and key itself from its copy of the song (both are estimates), and keeps them in
+`data/songinfo.json`.
+
+There are also a few hidden surprises. Have fun finding them.
+
 ## Waltz on the PC itself
 
 - **As an app:** in Waltz Control pick **7**. A **Waltz** icon appears on your desktop and in the Start menu. It

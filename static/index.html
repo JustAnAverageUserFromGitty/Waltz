@@ -292,6 +292,72 @@ button.offbadge{color:var(--gold2)}
   #fArt{width:min(100%,50vh);align-self:center}
   #toast{bottom:110px}
 }
+/* ---- about this song ---- */
+#fFeel{border:0;background:none;color:var(--gold2);font:600 11px var(--sans);letter-spacing:.04em;padding:2px 8px;border-radius:10px;background:#ffffff0f}
+.achips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
+.achip{background:var(--card2);border-radius:12px;padding:10px 8px;text-align:center}.achip small{display:block;color:var(--sub);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.achip b{font-size:16px}
+.about h3{font-family:var(--serif);font-weight:400;font-size:19px;margin:14px 0 6px}.about p,.about li{font-size:14px;line-height:1.5;color:#e6dccb}
+.about ul{padding-left:18px;margin:6px 0}.about li{margin:4px 0}.about a{color:var(--gold2);font-size:14px;display:inline-block;margin:8px 0 4px}
+/* ---- Waltz Wrapped ---- */
+.wrapbtn{display:flex;align-items:center;gap:14px;width:100%;text-align:left;margin:-6px 0 16px;padding:14px 16px;border-radius:14px;border:1px solid #ffffff1f;background:linear-gradient(120deg,#b14fdc4d,#ff6f6133 60%,#f9c74f26);font-size:17px;font-family:var(--serif)}
+.wrapbtn small{display:block;font-family:var(--sans);font-size:13px;color:var(--sub)}.wrapbtn .wrstar{font-size:22px;flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#b14fdc,#ff6f61)}
+#wrapped{position:fixed;inset:0;z-index:20;display:none;background:#000;color:#fff;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#wrapped.open{display:block}
+.wrbars{position:absolute;top:calc(var(--st) + 10px);left:12px;right:60px;display:flex;gap:4px;z-index:2}
+.wrbars i{flex:1;height:3px;border-radius:2px;background:#ffffff40;overflow:hidden}.wrbars b{display:block;height:100%;width:0;background:#fff}
+.wrbars i.done b{width:100%}.wrbars i.on b{animation:wrfill 8s linear forwards}.wrbars i.on.stay b{animation:none;width:100%}
+#wrapped.held .wrbars i.on b{animation-play-state:paused}
+@keyframes wrfill{to{width:100%}}
+.wrx{position:absolute;top:calc(var(--st) + 2px);right:12px;z-index:3;width:40px;height:40px;border:0;border-radius:50%;background:#ffffff1f;color:#fff;font-size:17px}
+.wrslide{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:calc(var(--st) + 50px) 28px calc(var(--sb) + 30px);overflow:hidden}
+.wrslide>*{animation:wrin .7s cubic-bezier(.2,.8,.2,1) both}
+.wrslide>:nth-child(2){animation-delay:.15s}.wrslide>:nth-child(3){animation-delay:.3s}.wrslide>:nth-child(4){animation-delay:.45s}.wrslide>:nth-child(5){animation-delay:.6s}.wrslide>:nth-child(n+6){animation-delay:.75s}
+@keyframes wrin{from{opacity:0;transform:translateY(24px) scale(.97)}}
+.wrslide small{font:600 13px var(--sans);letter-spacing:.14em;text-transform:uppercase;opacity:.85;margin-bottom:10px}
+.wrslide h1{font-family:var(--serif);font-weight:400;font-size:46px;line-height:1.05;margin:6px 0}
+.wrslide h2{font-family:var(--serif);font-weight:400;font-size:30px;line-height:1.15;margin:8px 0 4px}
+.wrslide p{font-size:16px;line-height:1.5;margin:8px 0;max-width:420px;opacity:.95}
+.wrhuge{font-size:84px!important}
+.wrnum{font:800 88px/1 var(--sans);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.wrart{width:min(62vw,300px);aspect-ratio:1;background:#0004 center/cover;border-radius:10px;box-shadow:0 20px 60px #0008;margin:8px 0 14px}
+.wrart.round{border-radius:50%}.wrart.sm{width:46px;margin:0;border-radius:6px;box-shadow:none;flex:none}
+.wrpill{margin-top:10px;padding:8px 16px;border-radius:20px;background:#ffffff26;font-size:15px}
+.wrlist{list-style:none;padding:0;margin:10px 0 0;width:100%;max-width:420px;text-align:left}
+.wrlist li{display:flex;align-items:center;gap:12px;padding:7px 0}.wrlist .n{width:22px;font:700 18px var(--sans);opacity:.8}
+.wrlist .m{flex:1;min-width:0}.wrlist .m b,.wrlist .m i{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wrlist .m i{font-style:normal;opacity:.75;font-size:13px}.wrlist em{font-style:normal;opacity:.8;font-size:13px}
+.wrseg{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:18px 0 6px}.wrseg button{border:1px solid #ffffff59;background:#ffffff14;color:#fff;border-radius:18px;padding:8px 14px;font:600 14px var(--sans)}.wrseg button.on{background:#fff;color:#000}
+.wrhint{opacity:.7!important;font-size:14px!important;margin-top:22px!important}
+.wrday{display:flex;gap:10px;align-items:flex-end;height:150px;margin:16px 0 8px}
+.wrday div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;width:58px;gap:6px}
+.wrday i{display:block;width:100%;border-radius:8px 8px 3px 3px;background:#ffffffd9;height:var(--h);min-height:4px;animation:wrgrow 1s .4s cubic-bezier(.2,.8,.2,1) both}
+.wrday span{font-size:20px}.wrday b{font-size:12px;opacity:.85}
+@keyframes wrgrow{from{height:4px}}
+.wrbeat{width:120px;height:120px;border-radius:50%;background:radial-gradient(circle,#fff,#ffffff55 60%,transparent 70%);animation:wrbeat var(--beat) ease-out infinite;margin-bottom:10px}
+@keyframes wrbeat{0%{transform:scale(1.15);opacity:1}100%{transform:scale(.8);opacity:.5}}
+.wrtrio{display:flex;gap:18px;justify-content:center;margin:14px 0}.wrtrio div{display:flex;flex-direction:column}.wrtrio b{font:800 46px/1.1 var(--sans)}.wrtrio span{opacity:.8;font-size:14px}
+.wremoji{font-size:96px;line-height:1.1;animation:wrpop 1s cubic-bezier(.2,1.6,.4,1) both!important}
+@keyframes wrpop{from{transform:scale(.2) rotate(-20deg);opacity:0}}
+.wrcard{width:100%;max-width:400px;background:#0000004d;border:1px solid #ffffff2e;border-radius:18px;padding:18px;text-align:left}
+.wrcard .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0}.wrcard h4{margin:0 0 6px;font:600 12px var(--sans);letter-spacing:.1em;text-transform:uppercase;opacity:.75}
+.wrcard ol{margin:0;padding-left:18px;font-size:14px;line-height:1.55}.wrcard li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wrcard .foot{display:flex;justify-content:space-between;gap:10px;border-top:1px solid #ffffff2e;padding-top:12px}.wrcard .foot b{display:block;font-size:22px}
+.wrbtns{display:flex;gap:10px;margin-top:16px}.wrbtns button{border:0;border-radius:24px;padding:12px 22px;font:700 15px var(--sans);background:#fff;color:#000}.wrbtns button+button{background:#ffffff26;color:#fff}
+.wrload{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(160deg,#3b1f5c,#c9475f)}
+/* ---- little surprises ---- */
+#fx{position:fixed;inset:0;pointer-events:none;z-index:40;overflow:hidden}
+#fx i{position:absolute;top:-24px;width:9px;height:14px;border-radius:2px;animation:wrfall linear both}
+@keyframes wrfall{to{transform:translate(var(--dx),112vh) rotate(var(--r))}}
+#snow{position:absolute;inset:0;pointer-events:none;display:none;overflow:hidden}#full.snowy #snow{display:block}
+#snow i{position:absolute;top:-12px;width:7px;height:7px;border-radius:50%;background:#fff;opacity:.75;animation:snowfall linear infinite}
+#full:not(.open) #snow i{animation-play-state:paused}
+@keyframes snowfall{from{transform:translate(0,0) scale(var(--s))}to{transform:translate(var(--dx),105vh) scale(var(--s))}}
+#full.vinyl #fArt{visibility:visible;position:relative;border-radius:50%;animation:vinyl 3.6s linear infinite;box-shadow:0 0 0 7px #101010,0 0 0 8px #333,0 18px 50px #000b}
+#full.vinyl.stopped #fArt{animation-play-state:paused}
+#full.vinyl #fArt::before{content:'';position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,#0000 0 3px,#00000024 3px 4px)}
+#full.vinyl #fArt::after{content:'';position:absolute;inset:41%;border-radius:50%;background:radial-gradient(circle,#000 0 16%,#1a1a1a 17% 100%);box-shadow:0 0 0 2px #0008}
+@keyframes vinyl{to{transform:rotate(360deg)}}
+body.sway #main{animation:sway 1.3s ease-in-out 3}
+@keyframes sway{0%,100%{transform:none}25%{transform:rotate(-1.5deg) translateX(-8px)}75%{transform:rotate(1.5deg) translateX(8px)}}
 </style>
 </head>
 <body>
@@ -335,7 +401,7 @@ button.offbadge{color:var(--gold2)}
       <button class="iconbtn" id="fMore" aria-label="More" style="color:var(--ink);font-size:22px">⋯</button>
     </div>
     <input type="range" id="seek" min="0" max="1000" value="0">
-    <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+    <div class="times"><span id="tCur">0:00</span><button id="fFeel" hidden aria-label="About this song"></button><span id="tDur">0:00</span></div>
     <div class="ctrls">
       <button class="iconbtn dot" id="bShuf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h3c5 0 7 12 12 12h3M3 18h3c2 0 3.5-2 4.5-4M21 6h-3c-2 0-3.5 2-4.5 4M18 3l3 3-3 3M18 15l3 3-3 3"/></svg></button>
       <button class="iconbtn" id="bPrev" style="color:var(--ink)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zm3 7 10-7v14z"/></svg></button>
@@ -364,7 +430,7 @@ button.offbadge{color:var(--gold2)}
 <div id="shade"></div>
 <div id="sheet"></div>
 <div id="listen"><button class="lclose" id="lClose" aria-label="Close">✕</button><div id="lBody"></div></div>
-<div id="toast"></div><div id="pop"></div>
+<div id="wrapped"></div><div id="fx"></div><div id="toast"></div><div id="pop"></div>
 <audio id="audio" preload="auto" playsinline x-webkit-airplay="allow"></audio>
 
 <script>
@@ -636,7 +702,7 @@ function toggleLike(t) {
   else { lib.liked.unshift(slim(t)); markAdded(t); autoSave(t); toast('Added to Liked Songs'); }
   save(); render(); updateNow();
 }
-function addRecent(t) { lib.recent = [slim(t), ...lib.recent.filter(x => x.id !== t.id)].slice(0, 300); lib.lastPlayed[t.id] = Date.now(); lib.plays = lib.plays || {}; lib.plays[t.id] = (lib.plays[t.id] || 0) + 1; lib.log = [...(lib.log || []), [t.id, Date.now()]].slice(-3000); save(); if (lib.plays[t.id] >= 3) setTimeout(smartDownloads, 15000); }
+function addRecent(t) { lib.recent = [slim(t), ...lib.recent.filter(x => x.id !== t.id)].slice(0, 300); lib.lastPlayed[t.id] = Date.now(); lib.plays = lib.plays || {}; lib.plays[t.id] = (lib.plays[t.id] || 0) + 1; lib.log = [...(lib.log || []), [t.id, Date.now()]].slice(-3000); save(); surprise(t); if (lib.plays[t.id] >= 3) setTimeout(smartDownloads, 15000); }
 const smartOn = () => localStorage.getItem('smart') !== '0';
 function smartDownloads() {   // keep your most-played songs on the phone
   if (!smartOn() || !canStream()) return;
@@ -773,6 +839,7 @@ function render() {
     const playable = ts => off ? ts.filter(t => saved.has(t.id)) : ts;
     m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button id="verpill" data-update class="${verState.isNew ? 'new' : ''}">${esc(verState.label)}</button><button class="iconbtn" data-settings style="color:var(--ink)">${ICON.gear}</button></div></div>
       ${off ? '' : `<button class="pickme" data-pickme>${ICON.play.replace('<svg', '<svg width="22" height="22"')}<span>Play something for me<br><small>${home?.mixes?.length ? 'From your mixes' : 'Picked by YouTube Music'} · keeps going on its own</small></span></button>`}
+      ${off || (lib.log || []).length < 5 ? '' : `<button class="wrapbtn" data-wrapped><span class="wrstar">✦</span><span>Your Waltz Wrapped<br><small>Your top songs, artists and more of ${new Date().getFullYear()}</small></span></button>`}
       <div class="grid">${tiles.map(p => `<button class="tile" data-open="${p.id}">${plCover(p)}<span>${esc(p.name)}</span></button>`).join('')}</div>
       ${cards('Recently played', 'recent', playable(lib.recent).slice(0, 20))}
       ${off ? '' : (home?.mixes || []).map((m, i) => cards(m.title, 'mix' + i, m.tracks)).join('')}
@@ -840,6 +907,8 @@ function render() {
           <div class="sw">${Object.entries(THEMES.bg).map(([k, b]) => `<button class="swatch ${theme().bg === k ? 'on' : ''}" data-theme="bg:${k}" style="background:radial-gradient(circle at 30% 25%,${b[1]},${b[0]} 70%)" aria-label="${b[4]}"></button>`).join('')}</div></div>
         <div class="item" style="display:block"><b>Headings</b>
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
+      <h2>Just for fun</h2>
+      <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
       <div class="set"><button class="item" data-pclog><span>PC log<br><span class="muted" style="font-size:12px">What your PC has been doing, like why a song didn't play. Copy it to send to whoever helps you</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-backups><span>Library backups<br><span class="muted" style="font-size:12px">Your PC saves your liked songs and playlists every day they change. Bring back a playlist, or everything, from any of the last 30 days</span></span><span class="muted">›</span></button></div>
@@ -945,6 +1014,7 @@ function suggestSoon(q) {
 }
 async function doSearch(q) {
   q = q.trim(); if (!q) return;
+  if (/^waltz$/i.test(q)) { document.body.classList.remove('sway'); void document.body.offsetWidth; document.body.classList.add('sway'); setTimeout(() => toast('1, 2, 3 · 1, 2, 3 💃'), 300); }
   clearTimeout(sugT); sugN++; if ($('#ssug')) $('#ssug').innerHTML = '';
   rememberSearch(q);
   search = { q, results: [], loading: true }; renderResults();
@@ -1009,6 +1079,7 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-dlall]')) { const all = [...lib.liked, ...lib.playlists.flatMap(p => p.tracks)].filter(x => !saved.has(x.id)); all.forEach(x => download(x)); return toast(all.length ? `Downloading ${all.length} songs` : 'Everything is downloaded'); }
   if (t.closest('[data-autosave]')) { localStorage.setItem('autosave', autoSaveOn() ? '0' : '1'); toast(autoSaveOn() ? 'Songs you play, like or add will be saved' : 'Songs will stream — tap Download to save'); return render(); }
   if (t.closest('[data-pickme]')) return pickForMe();
+  if (t.closest('[data-wrapped]')) return openWrapped();
   if (t.closest('[data-screenoff]')) return pcScreenOff();
   if (t.closest('[data-tidy]')) return pcTidy();
   if (t.closest('[data-discord]')) { localStorage.setItem('discord', discordOn() ? '0' : '1'); tellDiscord(true); toast(discordOn() ? 'Discord shows what you play (while it is open on your PC)' : 'Discord no longer shows what you play'); return render(); }
@@ -1047,7 +1118,7 @@ addEventListener('online', () => checkPC());
 addEventListener('offline', () => setPC(false));
 
 /* ================= menus ================= */
-function openSheet(html) { $('#sheet').innerHTML = html; $('#sheet').classList.add('open'); $('#shade').classList.add('open'); }
+function openSheet(html) { $('#sheet').dataset.about = ''; $('#sheet').innerHTML = html; $('#sheet').classList.add('open'); $('#shade').classList.add('open'); }
 function closeSheet() { $('#sheet').classList.remove('open'); $('#shade').classList.remove('open'); }
 $('#shade').onclick = closeSheet;
 function trackMenu(tr, plId) {
@@ -1066,6 +1137,7 @@ function trackMenu(tr, plId) {
     [liked ? '♥' : '♡', liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', () => toggleLike(tr)],
     ['＋', 'Add to playlist', () => setTimeout(() => pickPlaylist(tr), 260)],
     ['◉', 'Go to song radio', () => startRadio(tr)],
+    ['ⓘ', 'About this song', () => setTimeout(() => showAbout(tr), 260)],
     saved.has(tr.id) ? ['✕', 'Remove download', () => removeDownload(tr.id).then(() => toast('Download removed'))] : ['↓', 'Download', () => { download(tr); toast('Downloading'); }],
   ];
   if (saved.has(tr.id)) opts.push(['⇪', 'Save to Files', () => saveToFiles(file)]);
@@ -1512,7 +1584,7 @@ function updateNow() {
   $('#mPlay').innerHTML = icon.replace('<svg', '<svg width="26" height="26"'); $('#bPlay').innerHTML = icon;
   $('#bShuf').classList.toggle('on', shuffle); $('#bRep').classList.toggle('on', repeat !== 'off');
   $('#repOne').textContent = repeat === 'one' ? '1' : '';
-  renderQueue();
+  renderQueue(); feelChip(); snowCheck();
 }
 function renderQueue() {
   if (!$('#full').classList.contains('q')) return;
@@ -1915,6 +1987,237 @@ function toast(msg, undo) {   // undo: a function; the toast then has an Undo bu
   if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = e => { e.stopPropagation(); t.classList.remove('show', 'undo'); undo(); save(); render(); updateNow(); toast('Undone'); }; t.append(b); }
   t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'undo'), undo ? 4500 : 1900);
 }
+
+/* ================= about this song: BPM, key and fun facts =================
+   The PC measures each song's tempo and key from its copy of it, and finds a few fun facts on
+   Wikipedia. The song playing shows its BPM and key under the seek bar; tap them for the rest. */
+const aboutData = new Map();   // song id -> what the PC knows about it
+async function fetchAbout(t, auto) {
+  const q = new URLSearchParams({ t: t.title || '', a: t.artist || '', f: fmt });
+  if (auto) q.set('auto', '1');
+  const d = await (await api('/api/about/' + t.id + '?' + q)).json();
+  aboutData.set(t.id, d); return d;
+}
+let feelFor = '';
+async function feelChip() {
+  const t = queue[qi], b = $('#fFeel'); if (!t || !b) return;
+  const show = d => { const on = !!d?.bpm; b.hidden = !on; if (on) b.textContent = `${d.bpm} BPM · ${d.key}`; };
+  show(aboutData.get(t.id));
+  const k = aboutData.get(t.id);
+  if (feelFor === t.id || !canStream() || (k && !k.wait && 'bpm' in k)) return;
+  feelFor = t.id;
+  for (let i = 0; i < 15 && queue[qi]?.id === t.id; i++) {
+    let d; try { d = await fetchAbout(t, true); } catch { break; }
+    if (queue[qi]?.id === t.id) show(d);
+    if (!d.wait && 'bpm' in d) return;
+    await new Promise(r => setTimeout(r, 6000));
+  }
+  if (feelFor === t.id) feelFor = '';
+}
+$('#fFeel').onclick = () => queue[qi] && showAbout(queue[qi]);
+async function showAbout(t) {
+  openSheet(''); const sh = $('#sheet'); sh.dataset.about = t.id; sh.onclick = null;
+  const draw = d => {
+    if (!sh.classList.contains('open') || sh.dataset.about !== t.id) return false;
+    const plays = (lib.plays || {})[t.id] || 0, first = (lib.log || []).find(e => e[0] === t.id)?.[1];
+    const wait = !d || d.wait, w = d?.wiki, chip = (k, v) => `<div class="achip"><small>${k}</small><b>${esc(v || (wait ? '…' : '—'))}</b></div>`;
+    sh.innerHTML = `<div class="hdr"><div class="cov" style="width:48px;height:48px;background-image:url('${artSrc(t)}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span>${esc(t.artist)}</span></div></div></div>
+      <div class="achips">${chip('Tempo', d?.bpm ? d.bpm + ' BPM' : '')}${chip('Key', d?.key)}${chip('Feel', d?.feel)}</div>
+      <div class="about"><h3>You &amp; this song</h3><p>${plays ? `You've played it ${plays} time${plays === 1 ? '' : 's'}` : 'Your first time playing it'}${first ? `, first on ${new Date(first).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}.</p>
+      ${w ? `<h3>${w.kind === 'artist' ? 'About ' + esc(t.artist) : 'Fun facts'}</h3><p>${esc(w.about)}</p>${w.facts?.length ? `<ul>${w.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>`
+        : !canStream() ? '<p class="muted">Tempo, key and fun facts come from your PC, which isn\'t reachable right now.</p>'
+        : wait ? '<h3>Fun facts</h3><p class="muted">Looking it up…</p>' : '<h3>Fun facts</h3><p class="muted">Wikipedia has nothing on this one.</p>'}</div>`;
+    return true;
+  };
+  draw(aboutData.get(t.id));
+  if (!canStream()) return;
+  for (let i = 0; i < 25; i++) {
+    let d; try { d = await fetchAbout(t, false); } catch { return; }
+    if (!draw(d) || !d.wait) { if (queue[qi]?.id === t.id) feelChip(); return; }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+}
+
+/* ================= Waltz Wrapped =================
+   Your year (or month, or all time) in music, as a story: tap for the next part, tap the left
+   side to go back, hold to pause. The PC keeps every play, so it can look back over all of it. */
+let wr = null;
+const WR_BG = ['linear-gradient(160deg,#3b1f5c,#c9475f)', 'linear-gradient(160deg,#0f3d3e,#1ea37a)', 'linear-gradient(160deg,#4a2c0f,#e0a33c)',
+  'linear-gradient(160deg,#1b1f4b,#4f6bdc)', 'linear-gradient(160deg,#4b0f2c,#ff6f61)', 'linear-gradient(160deg,#10301c,#7cb342)',
+  'linear-gradient(160deg,#2b0f4b,#b14fdc)', 'linear-gradient(160deg,#3d0f0f,#ff8a3d)', 'linear-gradient(160deg,#0b2a4a,#26a6c9)'];
+const wrArt = (a, cls = '') => `<div class="wrart ${cls}" style="background-image:url('${esc(artURL({ art: a }))}')"></div>`;
+const wrDate = (s, o = { weekday: 'long', day: 'numeric', month: 'long' }) => new Date(typeof s === 'number' ? s : s + 'T12:00:00').toLocaleDateString(undefined, o);
+async function openWrapped(span = 'year', y = 0, m = 0) {
+  if (!canStream()) return toast('Wrapped needs your PC');
+  const el = $('#wrapped'), now = new Date(); y = y || now.getFullYear(); m = m || now.getMonth() + 1;
+  el.classList.add('open'); el.innerHTML = '<div class="wrload"><div class="spin"></div></div>';
+  let d;
+  try { d = await (await api(`/api/wrapped?span=${span}&y=${y}&m=${m}&tz=${-now.getTimezoneOffset()}`)).json(); }
+  catch (e) { closeWrapped(); if (e.message !== 'login') toast("Couldn't reach your PC"); return; }
+  if (!el.classList.contains('open')) return;
+  wr = { d, slides: wrSlides(d), i: 0, downAt: 0, file: null };
+  wrShow(0);
+}
+function closeWrapped() { const el = $('#wrapped'); el.classList.remove('open', 'held'); el.innerHTML = ''; wr = null; }
+function wrSlides(d) {
+  const S = [], add = (html, stay) => S.push({ html, stay });
+  const cur = new Date().getFullYear();
+  const ranges = `<div class="wrseg"><button data-span="month" class="${d.span === 'month' ? 'on' : ''}">This month</button><button data-span="year" data-y="${cur}" class="${d.span === 'year' && d.year === cur ? 'on' : ''}">${cur}</button>${(d.years || []).filter(y => y !== cur).slice(0, 3).map(y => `<button data-span="year" data-y="${y}" class="${d.span === 'year' && d.year === y ? 'on' : ''}">${y}</button>`).join('')}<button data-span="all" class="${d.span === 'all' ? 'on' : ''}">All time</button></div>`;
+  const what = d.span === 'all' ? 'Everything you’ve played on Waltz' : d.span === 'month' ? 'Your month in music' : 'Your year in music';
+  if (d.empty) {
+    add(`<small>Waltz Wrapped</small><h1 class="wrhuge">${esc(d.label)}</h1><p>Not enough music here yet${d.plays ? ` (${d.plays} play${d.plays === 1 ? '' : 's'})` : ''}. Play some more and come back!</p>${ranges}`, true);
+    return S;
+  }
+  add(`<small>Waltz Wrapped</small><h1 class="wrhuge">${esc(d.label)}</h1><p>${what}, straight from your own PC.</p>${ranges}<p class="wrhint">Tap to start →</p>`, true);
+  const hrs = Math.round(d.minutes / 60);
+  add(`<small>You listened for</small><div class="wrnum" data-count="${d.minutes}">0</div><h2>minutes</h2><p>That's about ${hrs} hour${hrs === 1 ? '' : 's'} of music: ${d.plays.toLocaleString()} plays on ${d.days} different day${d.days === 1 ? '' : 's'}.${d.minutes >= 2880 ? ` More than ${Math.floor(d.minutes / 1440)} whole days!` : ''}</p>`);
+  const f = d.first;
+  add(`<small>It all started with</small>${wrArt(f.art)}<h2>${esc(f.title)}</h2><p>${esc(f.artist)}</p><p style="opacity:.75">Your first song ${d.span === 'all' ? 'on Waltz' : 'of ' + esc(d.label)}, on ${wrDate(f.at)}</p>`);
+  const s = d.top_songs[0];
+  add(`<small>Your #1 song</small>${wrArt(s.art)}<h2>${esc(s.title)}</h2><p>${esc(s.artist)}</p><div class="wrpill">Played <b data-count="${s.n}">0</b> times</div>`);
+  if (d.top_songs.length > 1) add(`<small>Your top songs</small><ol class="wrlist">${d.top_songs.map((t, i) => `<li><span class="n">${i + 1}</span>${wrArt(t.art, 'sm')}<span class="m"><b>${esc(t.title)}</b><i>${esc(t.artist)}</i></span><em>${t.n}×</em></li>`).join('')}</ol>`);
+  const a = d.top_artists[0];
+  if (a) add(`<small>Your top artist</small>${wrArt(a.art, 'round')}<h2>${esc(a.name)}</h2><div class="wrpill"><b data-count="${a.n}">0</b> plays</div>${d.top_artists.length > 1 ? `<ol class="wrlist" style="margin-top:16px">${d.top_artists.slice(1).map((x, i) => `<li><span class="n">${i + 2}</span>${wrArt(x.art, 'sm round')}<span class="m"><b>${esc(x.name)}</b></span><em>${x.n} plays</em></li>`).join('')}</ol>` : ''}`);
+  const P = { morning: ['🌅', 'a morning'], afternoon: ['☀️', 'an afternoon'], evening: ['🌆', 'an evening'], night: ['🌙', 'a night'] };
+  const top = Math.max(...Object.values(d.parts), 1), hr = new Date(2000, 0, 1, d.hour).toLocaleTimeString(undefined, { hour: 'numeric' });
+  add(`<small>When you listen</small><h2>You're ${P[d.fav_part][1]} listener</h2><div class="wrday">${Object.keys(P).map(k => `<div><b>${d.parts[k]}%</b><i style="--h:${Math.round(d.parts[k] / top * 100)}%"></i><span>${P[k][0]}</span></div>`).join('')}</div><p>Your favourite day for music: <b>${d.weekday}s</b>. Your peak hour: <b>${hr}</b>.</p>`);
+  const ob = d.obsession;
+  add(`<small>Your longest streak</small><div class="wrnum" data-count="${d.streak}">0</div><h2>day${d.streak === 1 ? '' : 's'} in a row</h2><p>Your biggest day: ${wrDate(d.peak_day.date)}, with ${d.peak_day.n} plays.</p>${ob.n >= 3 ? `<p>And on ${wrDate(ob.date, { day: 'numeric', month: 'long' })} you played <b>“${esc(ob.title)}”</b> ${ob.n} times. Obsessed much? 👀</p>` : ''}`);
+  if (d.tempo) {
+    const tp = d.tempo;
+    add(`<small>Your tempo</small><div class="wrbeat" style="--beat:${(60 / tp.avg).toFixed(3)}s"></div><div class="wrnum" data-count="${tp.avg}">0</div><h2>BPM on average</h2>${tp.fast.id !== tp.slow.id ? `<p>Fastest: <b>${esc(tp.fast.title)}</b> (${tp.fast.bpm} BPM)<br>Slowest: <b>${esc(tp.slow.title)}</b> (${tp.slow.bpm} BPM)</p>` : ''}`);
+  }
+  add(`<small>You explored</small><div class="wrtrio"><div><b data-count="${d.songs}">0</b><span>songs</span></div><div><b data-count="${d.artists}">0</b><span>artists</span></div>${d.span !== 'all' ? `<div><b data-count="${d.new_songs}">0</b><span>new to you</span></div>` : ''}</div><p>${d.songs >= 100 ? 'That’s a serious collection.' : d.songs >= 30 ? 'Plenty of variety.' : 'You know what you like.'}</p>`);
+  add(`<small>Your listening personality</small><div class="wremoji">${d.type.emoji}</div><h1>${esc(d.type.name)}</h1><p>${esc(d.type.about)}</p>`);
+  const ol = xs => `<ol>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
+  add(`<div class="wrcard"><small style="margin:0">Waltz Wrapped · ${esc(d.label)}</small><div class="cols"><div><h4>Top songs</h4>${ol(d.top_songs.map(x => x.title))}</div><div><h4>Top artists</h4>${ol(d.top_artists.map(x => x.name))}</div></div>
+    <div class="foot"><div><small style="margin:0;font-size:11px">Minutes</small><b>${d.minutes.toLocaleString()}</b></div><div style="text-align:right"><small style="margin:0;font-size:11px">Listener</small><b>${d.type.emoji} ${esc(d.type.name.replace(/^The /, ''))}</b></div></div></div>
+    <div class="wrbtns"><button data-wrshare>Share</button><button data-wragain>Watch again</button></div>`, true);
+  return S;
+}
+function wrShow(i) {
+  if (!wr) return;
+  i = Math.max(0, Math.min(wr.slides.length - 1, i)); wr.i = i;
+  const el = $('#wrapped'), sl = wr.slides[i];
+  el.classList.remove('held');
+  el.innerHTML = `<div class="wrbars">${wr.slides.map((x, k) => `<i class="${k < i ? 'done' : k === i ? 'on' + (x.stay ? ' stay' : '') : ''}"><b></b></i>`).join('')}</div>
+    <button class="wrx" aria-label="Close">✕</button><div class="wrslide" style="background:${WR_BG[i % WR_BG.length]}">${sl.html}</div>`;
+  if (!sl.stay) el.querySelector('.wrbars i.on b').addEventListener('animationend', () => wr?.i === i && wrShow(i + 1));
+  el.querySelectorAll('[data-count]').forEach(n => {   // numbers count up
+    const to = +n.dataset.count, t0 = performance.now(), dur = 1300;
+    const step = now => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3); n.textContent = Math.round(to * e).toLocaleString(); if (p < 1 && n.isConnected) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+  if (i === wr.slides.length - 1 && !wr.d.empty) { if (!wr.file) wrImage(wr.d).then(f => { if (wr) wr.file = f; }); confetti(90); }
+}
+(() => {
+  const el = $('#wrapped');
+  el.addEventListener('pointerdown', e => { if (!wr || e.target.closest('button,a')) return; wr.downAt = Date.now(); el.classList.add('held'); });
+  const up = () => el.classList.remove('held');
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-span]');
+    if (b) return openWrapped(b.dataset.span, +b.dataset.y || 0);
+    if (e.target.closest('.wrx')) return closeWrapped();
+    if (e.target.closest('[data-wrshare]')) return wrShare();
+    if (e.target.closest('[data-wragain]')) return wrShow(1);
+    if (!wr || e.target.closest('button,a') || Date.now() - wr.downAt > 400) return;   // (a long hold pauses; it doesn't skip)
+    wrShow(e.clientX < innerWidth / 3 ? wr.i - 1 : wr.i + 1);
+  });
+})();
+async function wrImage(d) {   // the shareable picture (made ahead, so Share opens straight away: iOS needs that)
+  const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), serif = 'Georgia, "Times New Roman", serif', sans = '-apple-system, "Helvetica Neue", Arial, sans-serif';
+  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#2b0f4b'); g.addColorStop(.55, '#8a2f6b'); g.addColorStop(1, '#ff6f61');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const img = a => new Promise(r => { if (!a) return r(null); const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = '/api/art?u=' + encodeURIComponent(a); });
+  const fit = (s, w) => { s = String(s); if (x.measureText(s).width <= w) return s; while (s && x.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
+  x.textAlign = 'center'; x.fillStyle = '#fff';
+  x.font = `600 36px ${sans}`; x.fillText('WALTZ  WRAPPED', W / 2, 140);
+  x.font = `italic 120px ${serif}`; x.fillText(fit(d.label, W - 120), W / 2, 270);
+  const cover = await img(d.top_songs[0]?.art);
+  if (cover) {
+    const s = 520, cx = (W - s) / 2, cy = 330;
+    x.save(); x.shadowColor = '#0009'; x.shadowBlur = 60; x.shadowOffsetY = 20; x.fillStyle = '#000'; x.fillRect(cx, cy, s, s); x.restore();
+    const k = Math.max(s / cover.width, s / cover.height), w = cover.width * k, h = cover.height * k;
+    x.save(); x.beginPath(); x.rect(cx, cy, s, s); x.clip(); x.drawImage(cover, cx + (s - w) / 2, cy + (s - h) / 2, w, h); x.restore();
+  }
+  const col = (title, items, left) => {
+    x.textAlign = 'left'; x.font = `700 30px ${sans}`; x.globalAlpha = .75; x.fillText(title.toUpperCase(), left, 980); x.globalAlpha = 1;
+    items.slice(0, 5).forEach((s, i) => { x.font = `700 40px ${sans}`; x.fillText(i + 1 + '', left, 1050 + i * 72); x.font = `500 40px ${sans}`; x.fillText(fit(s, 400), left + 46, 1050 + i * 72); });
+  };
+  col('Top songs', d.top_songs.map(s => s.title), 90); col('Top artists', d.top_artists.map(a => a.name), 570);
+  x.fillStyle = '#ffffff40'; x.fillRect(90, 1440, W - 180, 2); x.fillStyle = '#fff';
+  x.textAlign = 'left'; x.font = `700 30px ${sans}`; x.globalAlpha = .75; x.fillText('MINUTES LISTENED', 90, 1520); x.textAlign = 'right'; x.fillText('LISTENER', W - 90, 1520); x.globalAlpha = 1;
+  x.textAlign = 'left'; x.font = `800 96px ${sans}`; x.fillText(d.minutes.toLocaleString(), 90, 1630);
+  x.textAlign = 'right'; x.font = `italic 64px ${serif}`; x.fillText(fit(d.type.name.replace(/^The /, ''), 470), W - 90, 1620);
+  x.textAlign = 'center'; x.font = `500 30px ${sans}`; x.globalAlpha = .7; x.fillText('Made with Waltz · my own music player', W / 2, 1820); x.globalAlpha = 1;
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  return blob ? new File([blob], `Waltz Wrapped ${d.label}.png`, { type: 'image/png' }) : null;
+}
+function wrShare() {
+  const f = wr?.file;
+  if (!f) { toast('One moment, then try again'); if (wr) wrImage(wr.d).then(x => { if (wr) wr.file = x; }); return; }
+  if (navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] }).catch(() => {});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+/* ================= little surprises =================
+   Hidden on purpose. Confetti on milestones, snow on winter songs, a record player, and a few more. */
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function confetti(n = 120) {
+  if (calm()) return;
+  const fx = $('#fx'), cols = ['#f9c74f', '#f94144', '#90be6d', '#4f6bdc', '#f8961e', '#43aa8b', '#e3c88d', '#b14fdc', '#ffffff'];
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('i');
+    p.style.cssText = `left:${Math.random() * 100}vw;background:${cols[i % cols.length]};--dx:${((Math.random() - .5) * 240).toFixed(0)}px;--r:${(Math.random() * 1440 - 720).toFixed(0)}deg;animation-delay:${(Math.random() * .7).toFixed(2)}s;animation-duration:${(2.4 + Math.random() * 1.8).toFixed(2)}s`;
+    if (i % 3 === 0) { p.style.width = p.style.height = '9px'; p.style.borderRadius = '50%'; }
+    p.addEventListener('animationend', () => p.remove());
+    fx.append(p);
+  }
+}
+const MILESTONES = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
+function surprise(t) {   // after each new play
+  const total = Object.values(lib.plays || {}).reduce((a, b) => a + b, 0), n = (lib.plays || {})[t.id] || 0;
+  const short = t.title.length > 22 ? t.title.slice(0, 21) + '…' : t.title;
+  if (MILESTONES.includes(total)) { confetti(); return setTimeout(() => toast(`Your ${total.toLocaleString()}th play on Waltz 🎉`), 400); }
+  if ([25, 50, 100, 250, 500].includes(n)) { confetti(80); return setTimeout(() => toast(`${n} plays of “${short}” 🏆`), 400); }
+  if (/never gonna give you up/i.test(t.title)) return setTimeout(() => toast('You know the rules, and so do I 🕺'), 1500);
+  if (/^waltz\b|\bwaltz$/i.test(t.title)) return setTimeout(() => toast('A waltz, on Waltz 💃'), 1500);
+}
+const WINTER = /\b(snow\w*|christmas|xmas|santa|jingle|winter\w*|frosty|mistletoe|sleigh|reindeer|let it go|feliz navidad|blizzard|ice ice)\b/i;
+function snowCheck() {
+  const t = queue[qi], d = new Date(), f = $('#full');
+  const on = !!t && !calm() && (WINTER.test(t.title + ' ' + (t.album || '')) || (d.getMonth() === 11 && d.getDate() >= 24 && d.getDate() <= 26));
+  if (on && !$('#snow')) {
+    const s = document.createElement('div'); s.id = 'snow';
+    s.innerHTML = Array.from({ length: 42 }, () => `<i style="left:${(Math.random() * 100).toFixed(1)}%;--s:${(.35 + Math.random() * .85).toFixed(2)};--dx:${((Math.random() - .5) * 80).toFixed(0)}px;animation-duration:${(6 + Math.random() * 7).toFixed(1)}s;animation-delay:-${(Math.random() * 12).toFixed(1)}s"></i>`).join('');
+    f.insertBefore(s, $('#fIn'));
+  }
+  f.classList.toggle('snowy', on);
+}
+(() => {   // tap "Playing from…" 5 times: the artwork turns into a spinning record
+  let taps = [];
+  $('#full').classList.toggle('vinyl', localStorage.getItem('vinyl') === '1');
+  $('#fFrom').style.cursor = 'pointer';
+  $('#fFrom').addEventListener('click', () => {
+    const now = Date.now(); taps = [...taps.filter(x => now - x < 2500), now];
+    if (taps.length < 5) return;
+    taps = []; const on = localStorage.getItem('vinyl') !== '1';
+    localStorage.setItem('vinyl', on ? '1' : '0'); $('#full').classList.toggle('vinyl', on);
+    toast(on ? 'Vinyl mode 💿' : 'Vinyl mode off');
+  });
+  const st = () => $('#full').classList.toggle('stopped', audio.paused);
+  audio.addEventListener('play', st); audio.addEventListener('pause', st); st();
+  // on a computer: the old cheat code
+  const code = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a']; let k = 0;
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && wr) closeWrapped();
+    k = e.key === code[k] ? k + 1 : e.key === code[0] ? 1 : 0;
+    if (k === code.length) { k = 0; confetti(); toast('Cheat code accepted: unlimited skips 😎'); }
+  });
+})();
 
 /* ================= look ================= */
 const THEMES = {
