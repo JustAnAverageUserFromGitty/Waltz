@@ -2113,7 +2113,7 @@ function editAbout(t, d, draw) {
   sh.dataset.editing = '1';
   const wikiLines = w ? [w.about, ...(w.facts || []), ...(w.trends || [])].filter(Boolean) : [];
   const measured = { bpm: mine.bpm ? '' : d.bpm, key: mine.key ? '' : d.key };
-  sh.innerHTML = `<div class="hdr"><div class="meta"><div class="t">Edit: ${esc(t.title)}</div><div class="a"><span>Saved on your PC, so all your devices see it</span></div></div></div>
+  sh.innerHTML = `<div class="hdr"><div class="meta"><div class="t">Edit: ${esc(t.title)}</div><div class="a"><span>Saved on your PC, for all your devices. Facts, trends and vibe go with every version of this song; tempo and key with this one</span></div></div></div>
     <form class="aform">
       <div class="arow"><label>Tempo (BPM)<input name="bpm" type="number" inputmode="numeric" min="30" max="300" value="${mine.bpm || ''}" placeholder="${measured.bpm || 'PC\'s guess'}"></label>
       <label>Key<select name="key"><option value="">${d.key && !mine.key ? 'PC\'s guess (' + esc(d.key) + ')' : 'PC\'s guess'}</option>${ABOUT_KEYS.map(k => `<option${mine.key === k ? ' selected' : ''}>${k}</option>`).join('')}</select></label></div>

@@ -3178,9 +3178,77 @@ def shared_songs():
 
 
 def shared_for(vid, title="", artist=""):
+    """facts.json's entry for this song: the facts, trends and vibe of the song (found by name, so any
+    upload of it), with the tempo and key only if they were given for this very upload (or for none)."""
     sh = shared_songs()
-    x = sh["by_id"].get(vid) or (sh["by_name"].get(song_key(title, artist)) if title else None)
-    return dict(x) if x else {}
+    out = {}
+    named = sh["by_name"].get(song_key(title, artist)) if title else None
+    if named:
+        out.update({k: v for k, v in named.items() if k in NOTE_KEYS or not named.get("id") or named["id"] == vid})
+    exact = sh["by_id"].get(vid)
+    if exact:
+        out.update(exact)
+    return out
+
+
+# Your own facts, trends, vibe and hidden Wikipedia lines belong to the song, not to one upload of it:
+# kept by its name and artist (data/songnotes.json), so every version of it shows them. Tempo and key
+# stay with the upload you changed (a sped-up or live version has its own).
+NOTES_FILE = DATA / "songnotes.json"
+NOTE_KEYS = ("vibe", "facts", "trends", "hide")
+notes_lock = threading.Lock()
+_notes = {}
+
+
+def notes():
+    with notes_lock:
+        if "songs" not in _notes:
+            try:
+                got = json.loads(NOTES_FILE.read_text("utf-8"))
+                _notes["songs"] = got if isinstance(got, dict) else {}
+            except (OSError, ValueError):
+                _notes["songs"] = {}
+            # from 3.04-3.06, these were kept with one upload: move them to the song
+            moved = []
+            with info_lock:
+                for vid, i in INFO.items():
+                    m, name = i.get("mine") or {}, i.get("name") or []
+                    if len(name) >= 2 and name[0] and any(m.get(k) for k in NOTE_KEYS):
+                        n = _notes["songs"].setdefault(song_key(*name[:2]), {"title": name[0], "artist": name[1]})
+                        for k in NOTE_KEYS:
+                            if m.get(k) and not n.get(k):
+                                n[k] = m[k]
+                        moved.append(vid)
+            for vid in moved:
+                info_set(vid, mine={k: v for k, v in INFO[vid]["mine"].items() if k not in NOTE_KEYS})
+            if moved:
+                _notes_save()
+        return _notes["songs"]
+
+
+def _notes_save():
+    tmp = NOTES_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(_notes["songs"], ensure_ascii=False, separators=(",", ":")), "utf-8")
+    os.replace(tmp, NOTES_FILE)
+
+
+def note_for(title, artist):
+    if not title:
+        return {}
+    songs = notes()
+    with notes_lock:
+        return dict(songs.get(song_key(title, artist)) or {})
+
+
+def note_set(title, artist, note):
+    key = song_key(title, artist)
+    songs = notes()
+    with notes_lock:
+        if any(note.get(k) for k in NOTE_KEYS):
+            songs[key] = {"title": title, "artist": artist, **{k: note[k] for k in NOTE_KEYS if note.get(k)}}
+        else:
+            songs.pop(key, None)
+        _notes_save()
 
 
 def info_view(have, shared=None):
@@ -3426,11 +3494,14 @@ def about_song(vid):
     stale = ("wiki" in have and have["wiki"] is None and time.time() - (have.get("wiki_at") or 0) > 30 * 86400)\
         or (have.get("wiki") and have["wiki"].get("kind") == "song" and "trends" not in have["wiki"])
     shared = shared_for(vid, title, artist)
+    mine = {**{k: v for k, v in (have.get("mine") or {}).items() if k not in NOTE_KEYS},
+            **{k: v for k, v in note_for(title, artist).items() if k in NOTE_KEYS}}
+    have["mine"] = mine
     view = info_view(have, shared)
     if view.get("bpm"):
         view["vibe"] = vibe_word(view["bpm"], (view.get("key") or "").split(" ")[-1])
-    if (have.get("mine") or {}).get("vibe") or shared.get("vibe"):
-        view["vibe"] = (have.get("mine") or {}).get("vibe") or shared["vibe"]
+    if mine.get("vibe") or shared.get("vibe"):
+        view["vibe"] = mine.get("vibe") or shared["vibe"]
     if any(shared.get(k) for k in ("vibe", "facts", "trends", "hide")):
         view["shared"] = {k: shared[k] for k in ("vibe", "facts", "trends", "hide") if shared.get(k)}
     if title and ("wiki" not in have or stale) and time.time() - wiki_tried.get(vid, 0) > 600:
@@ -3470,8 +3541,12 @@ def edit_song_info(vid):
     for k, n in (("facts", 10), ("trends", 10), ("hide", 20)):
         if lines(d.get(k), n):
             mine[k] = lines(d.get(k), n)
-    info_set(vid, mine=mine, name=[text(d.get("title"), 200), text(d.get("artist"), 200)])
-    return jsonify(ok=True, mine=mine)
+    title, artist = text(d.get("title"), 200), text(d.get("artist"), 200)
+    if title:                                   # the song's own: for every upload of it
+        note_set(title, artist, mine)
+        mine = {k: v for k, v in mine.items() if k not in NOTE_KEYS}
+    info_set(vid, mine=mine, name=[title, artist])
+    return jsonify(ok=True)
 
 
 @app.get("/api/facts/export")
@@ -3480,18 +3555,22 @@ def export_facts():
     who uses this Waltz gets them with the next update."""
     by = {}
     for x in shared_songs()["songs"]:
-        by[x.get("id") or song_key(x.get("title"), x.get("artist"))] = dict(x)
+        by[("id", x["id"]) if x.get("id") else ("name", song_key(x.get("title"), x.get("artist")))] = dict(x)
     mine_n = 0
+    for key, n in notes().items():           # the song's facts, trends, vibe: no id, so any upload
+        old = by.pop(("name", key), None) or {}
+        by[("name", key)] = {**old, **n}
+        mine_n += 1
     with info_lock:
-        items = [(v, dict(i)) for v, i in INFO.items() if i.get("mine")]
-    for vid, i in items:
+        items = [(v, dict(i)) for v, i in INFO.items() if (i.get("mine") or {}).get("bpm") or (i.get("mine") or {}).get("key")]
+    for vid, i in items:                     # tempo and key: for that upload
         t, a = (i.get("name") or ["", ""])[:2]
-        x = by.pop(vid, None) or by.pop(song_key(t, a), None) or {}
+        x = by.get(("id", vid)) or {}
         x.update(id=vid, title=t or x.get("title", ""), artist=a or x.get("artist", ""))
-        for k in ("bpm", "key", "vibe", "facts", "trends", "hide"):
+        for k in ("bpm", "key"):
             if i["mine"].get(k):
                 x[k] = i["mine"][k]
-        by[vid] = x
+        by[("id", vid)] = x
         mine_n += 1
     order = ("id", "title", "artist", "bpm", "key", "vibe", "facts", "trends", "hide")
     songs = sorted(({k: x[k] for k in order if x.get(k)} for x in by.values()),

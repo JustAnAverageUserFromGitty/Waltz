@@ -178,7 +178,10 @@ trends a song was part of (TikTok sounds, memes, viral comebacks), when its Wiki
 
 Tap **Edit** on that screen to change any of it: fix the tempo or key when the PC's guess is off, pick
 your own vibe, add your own fun facts and trends, or hide a Wikipedia line that's wrong. Your changes are
-saved on the PC (in `data/songinfo.json`), so every device sees them, and a new lookup never undoes them.
+saved on the PC, so every device sees them, and a new lookup never undoes them. Facts, trends, vibe and
+hidden lines belong to the song: every upload of it with the same name and artist shows them
+(`data/songnotes.json`). Tempo and key stay with the upload you changed, since a sped-up or live version
+has its own (`data/songinfo.json`).
 
 **Fun facts for everyone.** `facts.json` comes with Waltz and its updates, so everyone using your Waltz
 gets the facts, trends and vibes in it (matched by the song's video, or else its name and artist, so another
