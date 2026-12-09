@@ -43,6 +43,9 @@ echo     5   Listen on this PC ^(opens the Waltz player^)
 echo     6   Turn off the screen ^(Waltz keeps playing^)
 echo     7   Put the Waltz app on the desktop and Start menu
 echo     U   Update now ^(get the newest Waltz from GitHub^)
+set "INOD="
+echo "%~dp0" | findstr /i "\OneDrive" >nul && set "INOD=1"
+if defined INOD echo     M   Move Waltz out of OneDrive ^(OneDrive is uploading all its songs^)
 echo     R   Refresh
 echo     Q   Close this window ^(Waltz keeps running^)
 echo   -----------------------------------------------
@@ -59,6 +62,7 @@ if "%PICK%"=="6" goto screenoff
 if "%PICK%"=="7" goto makeapp
 if /i "%PICK%"=="Q" exit /b
 if /i "%PICK%"=="U" goto update
+if /i "%PICK%"=="M" if defined INOD goto move
 goto menu
 
 :update
@@ -68,6 +72,11 @@ echo.
 echo   Checking GitHub for a newer Waltz...
 rem All on one line on purpose: this file may be replaced by the update while it runs.
 (curl -s -m 200 -X POST -H "X-Tunes-Key: %KEY%" http://127.0.0.1:8765/api/control/update > "%TEMP%\waltz_update.txt" || echo   Waltz isn't running, so it can't update. Use option 1 to start it.> "%TEMP%\waltz_update.txt") & type "%TEMP%\waltz_update.txt" & echo. & findstr /c:"Restarting" "%TEMP%\waltz_update.txt" >nul && (ping -n 21 127.0.0.1 >nul) & pause & start "" "%~f0" & exit
+
+:move
+rem In a new window, and this one closes: this file moves along with the rest of the folder.
+start "Moving Waltz" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0service\move.ps1"
+exit
 
 :makeapp
 echo.

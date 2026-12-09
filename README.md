@@ -212,6 +212,15 @@ Mac. For the app: open Waltz in Safari, then File > Add to Dock.
 While Discord is open on the PC, your Discord profile shows what you play on Waltz ("Listening to…", with the
 cover and time left). It goes away when you pause. Turn it off in Settings → Show on Discord.
 
+## Keep Waltz out of OneDrive
+
+Everything Waltz keeps (your library, playlists, password, the songs it saves, pictures, its log) is
+inside its own folder. If that folder is in OneDrive (on the Desktop or in Documents, when OneDrive backs
+those up), OneDrive uploads every song Waltz saves. Waltz Control then shows **M  Move Waltz out of
+OneDrive**: it moves the whole folder to `C:\Users\<you>\Tunes`, sets Waltz up again from there (the
+shortcuts too), and only then removes the old copy (it goes to OneDrive's recycle bin). If anything goes
+wrong, nothing is deleted and Waltz starts again where it was.
+
 ## Updates happen by themselves
 Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
 - **The PC** checks every 2 minutes. When there's a new version it copies in the changed files and restarts, waiting until nobody has played music for 3 minutes. Your `data` folder and password are never touched. Each update is listed in the log (Waltz Control → 3).

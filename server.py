@@ -37,6 +37,9 @@ BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 DATA = BASE / "data"
 CACHE = DATA / "cache"
+# Everything Waltz keeps stays in its own folder: yt-dlp's cache (YouTube's player code) and
+# temporary files too, instead of the user's (or, for the background service, Windows') folders.
+os.environ.setdefault("XDG_CACHE_HOME", str(DATA / "yt-dlp-cache"))
 IMGS = DATA / "images"
 LYRICS = DATA / "lyrics"
 LIB = DATA / "library.json"
@@ -4158,6 +4161,9 @@ if __name__ == "__main__":
         threading.Thread(target=nightly_restart, daemon=True).start()
         threading.Thread(target=auto_update, daemon=True).start()
         print(time.strftime("[%Y-%m-%d %H:%M] Waltz ") + version_info()[0] + " is running in the background on port " + str(PORT), flush=True)
+        if re.search(r"[\\/]OneDrive( - [^\\/]+)?[\\/]", str(BASE)):
+            log("Waltz's folder is inside OneDrive, which uploads every song it keeps. "
+                "To move it out: Waltz Control > M")
     else:
         print("  Waltz is running. Keep this window open (your PC won't sleep while it is).")
         print("  Ctrl+C to stop.\n")
