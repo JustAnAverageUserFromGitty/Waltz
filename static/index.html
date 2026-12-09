@@ -2236,27 +2236,29 @@ function snowCheck() {
    it shuts off. Quiet, short, and they mix with your music. Settings > Sounds turns them off. */
 const sfxOn = () => localStorage.getItem('sfx') !== '0';
 let actx = null, actxIdle, noiseBuf = null, lastTapSfx = 0;
+/* Each sound is a tiny tune: a crisp tick to start, wooden "plucks" (like a marimba), glassy bells,
+   quick little runs and slides, and a short echo so it sparkles. H: T tone, N noise, P pluck, B bell. */
+let tickTock = 0;
 const SOUNDS = {
-  tap: (T, N) => { N(0, 3400, .16, .012); T(1500, 0, .03, { vol: .05, to: 900 }); },
-  select: (T, N) => { N(0, 2600, .14, .012); T(620, 0, .07, { type: 'triangle', vol: .11, to: 700 }); T(930, .045, .1, { type: 'triangle', vol: .09 }); },
-  open: (T) => { T(520, 0, .08, { type: 'triangle', vol: .1 }); T(780, .05, .12, { type: 'triangle', vol: .09 }); },
-  close: (T) => { T(720, 0, .07, { type: 'triangle', vol: .09 }); T(480, .045, .1, { type: 'triangle', vol: .08 }); },
-  on: (T, N) => { N(0, 3000, .12, .01); T(880, .01, .06, { vol: .09 }); T(1320, .05, .09, { vol: .08 }); },
-  off: (T, N) => { N(0, 2400, .12, .01); T(1100, .01, .06, { vol: .08 }); T(740, .05, .09, { vol: .07 }); },
-  like: (T) => { T(880, 0, .09, { vol: .09, to: 1320 }); T(1760, .07, .18, { vol: .05 }); T(2637, .12, .22, { vol: .025 }); },
-  // "done": a short low note, then a bright one an octave up that rings on (its own sound)
-  success: (T) => {
-    T(1319, 0, .14, { vol: .07, attack: .002 }); T(659, 0, .1, { vol: .02, attack: .002 });
-    T(2637, .08, .75, { vol: .11, attack: .002 }); T(5274, .08, .3, { vol: .018, attack: .002 }); T(7911, .08, .12, { vol: .008, attack: .002 });
+  tap: ({ T, N }) => { N(0, 5200, .3, .006); T(2400, 0, .022, { vol: .07, to: 1500, attack: .001 }); },
+  select: ({ T, N, P }) => { N(0, 4200, .22, .006); T(700, 0, .08, { type: 'square', lp: 2600, vol: .035, to: 1400 }); P(988, 0, .1, .12); P(1480, .05, .09, .2, true); },
+  open: ({ T, P }) => { T(420, 0, .12, { vol: .04, to: 950 }); [784, 988, 1175, 1568].forEach((f, i) => P(f, i * .028, .08, .16, i === 3)); },
+  close: ({ T, P }) => { T(950, 0, .12, { vol: .035, to: 420 }); [1568, 1175, 988, 784].forEach((f, i) => P(f, i * .028, .07, .14, i === 3)); },
+  on: ({ N, P }) => { N(0, 5000, .25, .005); P(1175, 0, .1, .1); P(1760, .05, .1, .22, true); },
+  off: ({ N, P }) => { N(0, 3500, .25, .005); P(1175, 0, .09, .1); P(880, .05, .08, .16); },
+  like: ({ T, B }) => { T(480, 0, .16, { type: 'triangle', vol: .09, to: 1500, glide: .1 }); B(2093, .1, .05, .5); B(2637, .16, .04, .45); B(3136, .22, .035, .4); },
+  success: ({ N, P, B }) => { N(0, 6000, .2, .005); P(1319, 0, .09, .16); B(2637, .08, .11, .9); B(3951, .17, .018, .4); },
+  party: ({ T, N, P, B }) => {
+    [1047, 1319, 1568, 2093].forEach((f, i) => { T(f, i * .07, .09, { type: 'square', lp: 3000, vol: .035 }); P(f, i * .07, .06, .12); });
+    [2093, 2637, 3136].forEach(f => B(f, .3, .045, 1.1, .012)); N(.3, 7000, .1, .45, 10000);
   },
-  party: (T) => [784, 988, 1175, 1568, 1976, 2349].forEach((f, i) => T(f, i * .05, .35, { vol: .06, type: i % 2 ? 'triangle' : 'sine' })),
-  error: (T) => { T(233, 0, .12, { type: 'square', vol: .03 }); T(196, .14, .18, { type: 'square', vol: .03 }); },
-  update: (T) => { T(392, 0, .35, { type: 'triangle', vol: .06, to: 1175 }); T(1568, .3, .2, { vol: .05 }); },
-  tick: (T, N) => { N(0, 4200, .1, .008); T(2200, 0, .015, { vol: .03 }); },
-  screen: (T) => { T(660, 0, .1, { vol: .08 }); T(440, .09, .3, { vol: .07, to: 330 }); },
-  power: (T) => { [880, 660, 440].forEach((f, i) => T(f, i * .11, .16, { type: 'triangle', vol: .08 })); T(330, .33, .6, { vol: .08, to: 82 }); },
-  swish: (T, N) => N(0, 900, .1, .2, 3200),
-  hello: (T, N) => { N(0, 3000, .15, .012); N(.07, 2200, .15, .012); [523, 659, 784, 1047].forEach((f, i) => T(f, .14 + i * .05, .5, { vol: .05 })); },
+  error: ({ T }) => { T(330, 0, .12, { type: 'square', lp: 1300, vol: .06, to: 220 }); T(247, .13, .2, { type: 'square', lp: 1000, vol: .06, to: 150 }); },
+  update: ({ T, P, B }) => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => { T(f, i * .045, .08, { type: 'square', lp: 3200, vol: .03 }); P(f * 2, i * .045, .03, .06); }); B(2093, .29, .08, .8); },
+  tick: ({ N, P }) => { tickTock ^= 1; N(0, tickTock ? 3800 : 5200, .22, .005); P(tickTock ? 1568 : 2093, 0, .035, .04); },
+  screen: ({ T, B }) => { B(1175, 0, .06, .5); T(880, .12, .55, { vol: .05, to: 440, vib: .02 }); B(587, .35, .04, .8); },
+  power: ({ T, N }) => { [1568, 1175, 880, 659, 440].forEach((f, i) => T(f, i * .06, .1, { type: 'square', lp: 2500, vol: .035 })); T(440, .32, .5, { type: 'triangle', vol: .09, to: 55 }); N(.32, 260, .3, .25); },
+  swish: ({ N, P }) => { N(0, 800, .16, .22, 5200); P(1760, .13, .04, .12); },
+  hello: ({ N, P, B }) => { N(0, 5000, .2, .006); [784, 1047, 1319, 1568].forEach((f, i) => P(f, i * .09, .08, .2, true)); B(2093, .38, .07, 1.1, .01); B(2637, .38, .035, 1); },
 };
 const customSfx = new Map();   // name -> AudioBuffer: your own sounds, from data/sounds on the PC
 let customList = null;
@@ -2331,25 +2333,41 @@ function sfx(name, preview) {
     if (actx.state !== 'running') actx.resume().catch(() => {});
     const level = Math.pow(sfxVol() / 70, 1.5);
     const t0 = actx.currentTime + .01, out = actx.createGain(); out.gain.value = 1.6 * level; out.connect(actx.destination);
-    const T = (f, at, dur, { type = 'sine', vol = .1, to = 0, attack = .004 } = {}) => {
+    // a short echo, for sparkle
+    const wet = actx.createGain(), dl = actx.createDelay(1), fb = actx.createGain(), lpf = actx.createBiquadFilter();
+    wet.gain.value = .35; dl.delayTime.value = .11; fb.gain.value = .3; lpf.type = 'lowpass'; lpf.frequency.value = 3800;
+    wet.connect(dl); dl.connect(lpf); lpf.connect(fb); fb.connect(dl); lpf.connect(out);
+    const T = (f, at, dur, { type = 'sine', vol = .1, to = 0, attack = .004, glide = 0, lp = 0, vib = 0, echo = false } = {}) => {
       const o = actx.createOscillator(), g = actx.createGain(), s = t0 + at;
-      o.type = type; o.frequency.setValueAtTime(f, s); if (to) o.frequency.exponentialRampToValueAtTime(to, s + dur);
+      o.type = type; o.frequency.setValueAtTime(f, s); if (to) o.frequency.exponentialRampToValueAtTime(to, s + (glide || dur));
       g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(.0001, s + dur);
-      o.connect(g).connect(out); o.start(s); o.stop(s + dur + .03);
+      let node = o;
+      if (lp) { const fl = actx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = lp; node = node.connect(fl); }
+      if (vib) { const l = actx.createOscillator(), d = actx.createGain(); l.frequency.value = 6; d.gain.value = f * vib; l.connect(d).connect(o.frequency); l.start(s); l.stop(s + dur + .03); }
+      node.connect(g).connect(out); if (echo) g.connect(wet);
+      o.start(s); o.stop(s + dur + .03);
     };
     const N = (at, freq, vol, dur, to = 0) => {   // a burst of filtered noise: the "click" in a click
-      if (!noiseBuf) { noiseBuf = actx.createBuffer(1, actx.sampleRate * .3, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      if (!noiseBuf) { noiseBuf = actx.createBuffer(1, actx.sampleRate * .5, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
       const src = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain(), s = t0 + at;
       src.buffer = noiseBuf; bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.setValueAtTime(freq, s); if (to) bp.frequency.exponentialRampToValueAtTime(to, s + dur);
       g.gain.setValueAtTime(vol, s); g.gain.exponentialRampToValueAtTime(.0001, s + dur);
       src.connect(bp).connect(g).connect(out); src.start(s); src.stop(s + dur + .02);
+    };
+    const P = (f, at, vol = .1, dur = .2, echo = false) => {   // a wooden pluck: the note, a bright overtone, a tiny knock
+      T(f, at, dur, { vol, attack: .001, echo }); T(f * 4, at, dur * .22, { vol: vol * .35, attack: .001, echo });
+      N(at, Math.min(f * 5, 9000), vol * 1.2, .006);
+    };
+    const B = (f, at, vol = .08, dur = .8, vib = 0) => {      // a glassy bell, with a bit of echo
+      T(f, at, dur, { vol, attack: .002, echo: true, vib }); T(f * 2.01, at, dur * .5, { vol: vol * .3, attack: .002, echo: true });
+      T(f * 3, at, dur * .25, { vol: vol * .12, attack: .002 });
     };
     const own = customSfx.get(name);
     if (own) {   // (your own sounds play at their own loudness, times the slider; never longer than 4 s)
       const src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = level;
       src.buffer = own; src.connect(g).connect(actx.destination); src.start(t0); src.stop(t0 + 4);
     }
-    else SOUNDS[name](T, N);
+    else SOUNDS[name]({ T, N, P, B });
     loadCustomSfx();
     clearTimeout(actxIdle); actxIdle = setTimeout(() => actx?.state === 'running' && actx.suspend().catch(() => {}), 8000);
   } catch {}
