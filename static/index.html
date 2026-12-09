@@ -306,6 +306,8 @@ button.offbadge{color:var(--gold2)}
 .about .steps{padding-left:20px;margin:6px 0 10px}.about .steps li{margin:4px 0}
 .lbtn{display:inline-flex!important;align-items:center;margin:0!important;border-radius:99px;padding:10px 16px;font-size:15px!important;background:var(--card2);color:#f3ead9!important;text-decoration:none}
 .factsout{width:100%;box-sizing:border-box;margin-top:10px;background:var(--card2);color:#e6dccb;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px;font:12px/1.4 ui-monospace,Menlo,monospace}
+.aform .keep{flex-direction:row;align-items:center;gap:10px;color:#e6dccb;font-size:13.5px}.aform .keep input{width:20px;height:20px;flex:none;accent-color:var(--gold2)}
+.abtns .pri:disabled{opacity:.4}
 .vibe{background:linear-gradient(120deg,rgba(201,71,95,.22),rgba(30,163,122,.18));border-radius:12px;padding:10px 12px;margin:-4px 0 14px}.vibe small{display:block;color:var(--sub);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.vibe b{display:block;font-size:16px;margin:2px 0}.vibe i{color:var(--sub);font-size:11.5px}
 .about h3{font-family:var(--serif);font-weight:400;font-size:19px;margin:14px 0 6px}.about p,.about li{font-size:14px;line-height:1.5;color:#e6dccb}
 .about ul{padding-left:18px;margin:6px 0}.about li{margin:4px 0}.about a{color:var(--gold2);font-size:14px;display:inline-block;margin:8px 0 4px}
@@ -961,7 +963,7 @@ function render() {
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Just for fun</h2>
       <div class="set"><button class="item" data-sfx><span>Sounds<br><span class="muted" style="font-size:12px">${sfxOn() ? 'On' : 'Off'} · Little clicks and chimes as you use Waltz. How loud, which ones, or your own sounds</span></span><span class="muted">›</span></button></div>
-      <div class="set"><button class="item" data-sharefacts><span>Share your fun facts<br><span class="muted" style="font-size:12px">Put the facts, trends and vibes you added on GitHub, so everyone using your Waltz gets them with the next update</span></span><span class="muted">›</span></button></div>
+      <div class="set"><button class="item" data-sharefacts><span>Share your fun facts<br><span class="muted" style="font-size:12px">Everyone using your Waltz gets the facts, trends and vibes you add, shared in batches</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
       <div class="set"><button class="item" data-pcmenu><span>Turn off the screen, shut down, update<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
@@ -1176,7 +1178,7 @@ addEventListener('online', () => checkPC());
 addEventListener('offline', () => setPC(false));
 
 /* ================= menus ================= */
-function openSheet(html) { $('#sheet').dataset.about = ''; $('#sheet').innerHTML = html; $('#sheet').classList.add('open'); $('#shade').classList.add('open'); }
+function openSheet(html) { $('#sheet').dataset.about = ''; $('#sheet').dataset.share = ''; $('#sheet').onsubmit = null; $('#sheet').onclick = null; $('#sheet').innerHTML = html; $('#sheet').classList.add('open'); $('#shade').classList.add('open'); }
 function closeSheet() { $('#sheet').classList.remove('open'); $('#shade').classList.remove('open'); }
 $('#shade').onclick = closeSheet;
 function trackMenu(tr, plId) {
@@ -2123,6 +2125,7 @@ function editAbout(t, d, draw) {
       <label>Vibe<input name="vibe" list="vibes" maxlength="60" value="${esc(mine.vibe || '')}" placeholder="Leave empty for Waltz's guess"><datalist id="vibes">${VIBES.map(v => `<option value="${esc(v)}">`).join('')}</datalist></label>
       <label>Your fun facts <i>one per line</i><textarea name="facts" rows="3" placeholder="My dad played this on every road trip">${esc((mine.facts || []).join('\n'))}</textarea></label>
       <label>Trends it was in <i>one per line</i><textarea name="trends" rows="3" placeholder="Used in low-cortisol TikToks">${esc((mine.trends || []).join('\n'))}</textarea></label>
+      <label class="chk keep"><input type="checkbox" name="private"${mine.private ? ' checked' : ''}><span>Keep private: never share this song's facts</span></label>
       ${wikiLines.length ? `<div class="ahide"><b>From Wikipedia</b> <i>untick anything wrong to hide it</i>${wikiLines.map((f, i) => `<label class="chk"><input type="checkbox" data-i="${i}"${hide.has(f) ? '' : ' checked'}><span>${esc(f)}</span></label>`).join('')}</div>` : ''}
       <div class="abtns"><button type="button" class="ghost" data-cancel>Cancel</button><button type="submit" class="pri">Save</button></div>
     </form>`;
@@ -2131,7 +2134,7 @@ function editAbout(t, d, draw) {
   f.onsubmit = async ev => {
     ev.preventDefault();
     const L = n => f[n].value.split('\n').map(x => x.trim()).filter(Boolean);
-    const body = { title: t.title || '', artist: t.artist || '', bpm: +f.bpm.value || 0, key: f.key.value, vibe: f.vibe.value.trim(), facts: L('facts'), trends: L('trends'),
+    const body = { title: t.title || '', artist: t.artist || '', bpm: +f.bpm.value || 0, key: f.key.value, vibe: f.vibe.value.trim(), facts: L('facts'), trends: L('trends'), private: f.private.checked,
       hide: [...f.querySelectorAll('.ahide input')].filter(c => !c.checked).map(c => wikiLines[+c.dataset.i]) };
     const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Saving…';
     try {
@@ -2148,21 +2151,54 @@ function editAbout(t, d, draw) {
 async function shareFactsSheet() {
   if (!canStream()) return toast('This needs your PC');
   openSheet('<div class="wrload"><div class="spin"></div></div>');
-  let d; try { d = await (await api('/api/facts/export')).json(); } catch (e) { closeSheet(); if (e.message !== 'login') toast("Couldn't reach your PC"); return; }
-  const url = d.repo ? `https://github.com/${d.repo}/edit/main/facts.json` : '';
-  $('#sheet').innerHTML = `<div class="hdr"><div class="meta"><div class="t">Share your fun facts</div><div class="a"><span>${d.yours} song${d.yours === 1 ? '' : 's'} you edited · ${d.songs} in all</span></div></div></div>
-    <div class="about">${d.yours ? `<p>Everyone using your Waltz gets these with their next update. Their own edits stay on top.</p>
-      <ol class="steps"><li>Tap <b>Copy</b>.</li><li>Open <b>facts.json on GitHub</b> (signed in as the owner).</li><li>Select everything there, paste over it, then <b>Commit changes</b>.</li></ol>
-      <p class="muted" style="font-size:12.5px">Heads-up: anything in facts.json is public on GitHub, so leave out personal notes.</p>
-      <div class="abtns" style="justify-content:flex-start"><button class="pri" data-copy>Copy</button>${url ? `<a class="ghost lbtn" href="${esc(url)}" target="_blank" rel="noopener">facts.json on GitHub ↗</a>` : ''}</div>
-      <textarea class="factsout" readonly rows="8">${esc(d.text)}</textarea>`
-      : `<p>You haven't added anything yet. Open a song's <b>ⓘ About this song</b>, tap <b>Edit</b>, add facts, trends or a vibe, then come back here.</p>`}</div>`;
-  const c = $('#sheet').querySelector('[data-copy]');
-  if (c) c.onclick = async () => {
-    try { await navigator.clipboard.writeText(d.text); }
-    catch { const ta = $('#sheet').querySelector('.factsout'); ta.focus(); ta.select(); document.execCommand('copy'); }
-    sfx('success'); toast('Copied. Now paste it on GitHub');
+  const sh = $('#sheet'); sh.dataset.share = '1';
+  let d;
+  const load = async () => { d = await (await api('/api/facts/export')).json(); };
+  try { await load(); } catch (e) { closeSheet(); if (e.message !== 'login') toast("Couldn't reach your PC"); return; }
+  const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const draw = () => {
+    if (!sh.classList.contains('open') || !sh.dataset.share) return;
+    const ago = ts => { const dd = Math.round((Date.now() / 1000 - ts) / 86400); return dd < 1 ? 'today' : dd === 1 ? 'yesterday' : dd + ' days ago'; };
+    const when = d.first_waiting ? Math.max(0, 7 - Math.floor((Date.now() / 1000 - d.first_waiting) / 86400)) : 7;
+    const status = !d.waiting ? `Everything you added is shared${d.last ? ` (last batch: ${d.last_n} song${d.last_n === 1 ? '' : 's'}, ${ago(d.last)})` : ''}.`
+      : `<b>${d.waiting} song${d.waiting === 1 ? '' : 's'}</b> waiting to be shared.` + (d.can_share && d.auto ? ` They go out together when ${d.batch} are waiting, or in ${when} day${when === 1 ? '' : 's'}, whichever comes first.` : '');
+    const edit = `https://github.com/settings/personal-access-tokens/new`;
+    sh.innerHTML = `<div class="hdr"><div class="meta"><div class="t">Share your fun facts</div><div class="a"><span>With everyone who uses your Waltz</span></div></div></div>
+      <div class="about"><p>${status}</p>
+      ${d.can_share ? `
+        <button class="opt sfxrow" data-auto><b>📦</b><span style="flex:1;text-align:left">Share by itself, in batches<br><span class="muted" style="font-size:12px">One update with many songs instead of one per song</span></span><i class="switch ${d.auto ? 'on' : ''}"></i></button>
+        <div class="abtns" style="justify-content:flex-start"><button class="pri" data-now ${d.waiting ? '' : 'disabled'}>Share now</button></div>
+        <p class="muted" style="font-size:12.5px">Shared facts go into facts.json on GitHub, which is public. A song you marked <b>Keep private</b> in its Edit screen is never shared.</p>
+        <button class="opt" data-unlink style="font-size:13px;color:var(--sub)">Stop sharing from this PC (forget its GitHub key)</button>`
+      : `<p>Only the owner of the Waltz on GitHub can share. To let this PC do it by itself, once:</p>
+        <ol class="steps"><li>Open <a href="${edit}" target="_blank" rel="noopener">New GitHub key ↗</a> (signed in as the owner).</li>
+        <li>Name it "Waltz", pick <b>Only select repositories</b> → <b>${esc(d.repo || 'your Waltz')}</b>.</li>
+        <li>Under Permissions → Repository → <b>Contents</b>, choose <b>Read and write</b>. Generate it and copy it.</li>
+        <li>Paste it here. It stays on your PC, in Waltz's data folder.</li></ol>
+        <form class="aform" data-keyform><input name="key" type="password" autocomplete="off" placeholder="github_pat_…"><div class="abtns" style="justify-content:flex-start"><button class="pri" type="submit">Save key</button></div></form>
+        ${d.waiting ? `<p class="muted" style="font-size:12.5px">Or share by hand: copy this, open <a href="https://github.com/${esc(d.repo)}/edit/main/facts.json" target="_blank" rel="noopener">facts.json on GitHub ↗</a>, paste over everything and commit.</p>
+        <div class="abtns" style="justify-content:flex-start"><button class="ghost" data-copy>Copy</button></div><textarea class="factsout" readonly rows="6">${esc(d.text)}</textarea>` : ''}`}
+      </div>`;
   };
+  sh.onclick = async e => {
+    const busy = async (fn, el) => { if (el) el.disabled = true; try { await fn(); } catch (err) { if (err.message !== 'login') { sfx('error'); toast(err.message || "Couldn't reach your PC"); } } await load().catch(() => {}); draw(); };
+    if (e.target.closest('[data-auto]')) return busy(() => post('/api/facts/settings', { auto: !d.auto }));
+    if (e.target.closest('[data-now]')) return busy(async () => {
+      toast('Sharing…'); const r = await post('/api/facts/share'); const j = await r.json(); if (!j.ok) throw new Error(j.msg); sfx('success'); toast(j.msg);
+    }, e.target.closest('[data-now]'));
+    if (e.target.closest('[data-unlink]')) { if (!confirm('Forget the GitHub key? Your facts stay; this PC just stops sharing them.')) return; return busy(() => post('/api/facts/settings', { key: '' })); }
+    if (e.target.closest('[data-copy]')) {
+      try { await navigator.clipboard.writeText(d.text); } catch { const ta = sh.querySelector('.factsout'); ta.focus(); ta.select(); document.execCommand('copy'); }
+      sfx('success'); toast('Copied. Now paste it on GitHub');
+    }
+  };
+  sh.onsubmit = e => {
+    if (!e.target.closest('[data-keyform]')) return; e.preventDefault();
+    const key = e.target.key.value.trim(); if (!key) return;
+    busy2(async () => { const r = await post('/api/facts/settings', { key }); const j = await r.json(); if (!j.ok) throw new Error(j.msg); sfx('success'); toast('Sharing is set up'); });
+  };
+  const busy2 = async fn => { try { await fn(); } catch (err) { if (err.message !== 'login') { sfx('error'); toast(err.message); } } await load().catch(() => {}); draw(); };
+  draw();
 }
 
 /* ================= Waltz Wrapped =================

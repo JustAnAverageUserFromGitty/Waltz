@@ -3195,7 +3195,7 @@ def shared_for(vid, title="", artist=""):
 # kept by its name and artist (data/songnotes.json), so every version of it shows them. Tempo and key
 # stay with the upload you changed (a sped-up or live version has its own).
 NOTES_FILE = DATA / "songnotes.json"
-NOTE_KEYS = ("vibe", "facts", "trends", "hide")
+NOTE_KEYS = ("vibe", "facts", "trends", "hide", "private")
 notes_lock = threading.Lock()
 _notes = {}
 
@@ -3538,6 +3538,8 @@ def edit_song_info(vid):
     for k, n in (("vibe", 60),):
         if text(d.get(k), n):
             mine[k] = text(d.get(k), n)
+    if d.get("private"):
+        mine["private"] = True
     for k, n in (("facts", 10), ("trends", 10), ("hide", 20)):
         if lines(d.get(k), n):
             mine[k] = lines(d.get(k), n)
@@ -3549,34 +3551,184 @@ def edit_song_info(vid):
     return jsonify(ok=True)
 
 
-@app.get("/api/facts/export")
-def export_facts():
-    """facts.json as it would be with your own changes added: to put on GitHub, so that everyone
-    who uses this Waltz gets them with the next update."""
-    by = {}
-    for x in shared_songs()["songs"]:
-        by[("id", x["id"]) if x.get("id") else ("name", song_key(x.get("title"), x.get("artist")))] = dict(x)
-    mine_n = 0
-    for key, n in notes().items():           # the song's facts, trends, vibe: no id, so any upload
-        old = by.pop(("name", key), None) or {}
-        by[("name", key)] = {**old, **n}
-        mine_n += 1
+FACT_ORDER = ("id", "title", "artist", "bpm", "key", "vibe", "facts", "trends", "hide")
+
+
+def fact_id(x):
+    return ("id", x["id"]) if x.get("id") else ("name", song_key(x.get("title"), x.get("artist")))
+
+
+def build_facts(base):
+    """facts.json's songs (base) with your own changes on top: the song's facts, trends and vibe (by
+    name, for any upload of it), and tempo and key for the upload you changed. Songs you marked
+    "don't share" are left out."""
+    by = {fact_id(x): dict(x) for x in base if isinstance(x, dict)}
+    for key, n in notes().items():
+        if n.get("private"):
+            continue
+        by[("name", key)] = {**(by.get(("name", key)) or {}), **{k: v for k, v in n.items() if k != "private"}}
     with info_lock:
         items = [(v, dict(i)) for v, i in INFO.items() if (i.get("mine") or {}).get("bpm") or (i.get("mine") or {}).get("key")]
-    for vid, i in items:                     # tempo and key: for that upload
+    for vid, i in items:
         t, a = (i.get("name") or ["", ""])[:2]
+        if (note_for(t, a) or {}).get("private"):
+            continue
         x = by.get(("id", vid)) or {}
         x.update(id=vid, title=t or x.get("title", ""), artist=a or x.get("artist", ""))
         for k in ("bpm", "key"):
             if i["mine"].get(k):
                 x[k] = i["mine"][k]
         by[("id", vid)] = x
-        mine_n += 1
-    order = ("id", "title", "artist", "bpm", "key", "vibe", "facts", "trends", "hide")
-    songs = sorted(({k: x[k] for k in order if x.get(k)} for x in by.values()),
+    songs = sorted(({k: x[k] for k in FACT_ORDER if x.get(k)} for x in by.values()),
                    key=lambda x: (plain(x.get("artist")), plain(x.get("title"))))
-    body = "{\n  \"songs\": [\n" + ",\n".join("    " + json.dumps(x, ensure_ascii=False) for x in songs) + "\n  ]\n}\n"
-    return jsonify(text=body, songs=len(songs), yours=mine_n, repo=update_repo())
+    return songs, "{\n  \"songs\": [\n" + ",\n".join("    " + json.dumps(x, ensure_ascii=False) for x in songs) + "\n  ]\n}\n"
+
+
+def facts_waiting(songs=None):
+    """How many songs have changes that aren't in facts.json yet."""
+    if songs is None:
+        songs = build_facts(shared_songs()["songs"])[0]
+    have = {fact_id(x): {k: x[k] for k in FACT_ORDER if x.get(k)} for x in shared_songs()["songs"]}
+    return sum(1 for x in songs if have.get(fact_id(x)) != x)
+
+
+# Sharing by itself: with a GitHub key that may change this repository (only its owner has one),
+# Waltz puts your new fun facts in facts.json on GitHub, in one go: once 10 songs have changes
+# waiting, or a week after the first one. Everyone's Waltz picks them up with its next update.
+PUBLISH_TOKEN = DATA / "github_publish_token.txt"
+SHARE_STATE = DATA / "share.json"
+SHARE_BATCH, SHARE_WAIT = 10, 7 * 86400
+share_lock = threading.Lock()
+
+
+def share_state():
+    try:
+        return json.loads(SHARE_STATE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {"auto": True}
+
+
+def share_state_set(**kw):
+    st = {**share_state(), **kw}
+    SHARE_STATE.write_text(json.dumps(st), "utf-8")
+    return st
+
+
+def publish_key():
+    try:
+        return PUBLISH_TOKEN.read_text("utf-8").strip()
+    except OSError:
+        return ""
+
+
+def gh(method, path, **kw):
+    return requests.request(method, f"{UPDATE_API}/repos/{update_repo()}{path}", timeout=30,
+                            headers={"Authorization": "Bearer " + publish_key(), "User-Agent": "waltz",
+                                     "Accept": "application/vnd.github+json"}, **kw)
+
+
+def publish_facts(why="by hand"):
+    """Put facts.json, with all your waiting changes, on GitHub as one commit. Gives (n, message)."""
+    import base64
+    with share_lock:
+        if not publish_key() or not update_repo():
+            return 0, "Sharing isn't set up on this PC."
+        r = gh("GET", "/contents/facts.json", params={"ref": "main"})
+        if r.status_code not in (200, 404):
+            raise RuntimeError(f"GitHub said {r.status_code}")
+        sha, base = None, []
+        if r.status_code == 200:
+            sha = r.json()["sha"]
+            try:
+                base = json.loads(base64.b64decode(r.json()["content"]).decode("utf-8")).get("songs") or []
+            except ValueError:
+                base = []
+        songs, text = build_facts(base)
+        old = {fact_id(x): x for x in base if isinstance(x, dict)}
+        n = sum(1 for x in songs if old.get(fact_id(x)) != x)
+        if not n:
+            share_state_set(first_waiting=None)
+            return 0, "Nothing new to share."
+        body = {"message": f"Fun facts: {n} song{'s' if n != 1 else ''}", "branch": "main",
+                "content": base64.b64encode(text.encode("utf-8")).decode("ascii")}
+        if sha:
+            body["sha"] = sha
+        w = gh("PUT", "/contents/facts.json", json=body)
+        if w.status_code not in (200, 201):
+            raise RuntimeError(f"GitHub said {w.status_code}: {w.json().get('message', '') if w.content else ''}")
+        tmp = SHARED_FILE.with_suffix(".tmp")       # the same file the update will bring
+        tmp.write_text(text, "utf-8")
+        os.replace(tmp, SHARED_FILE)
+        share_state_set(first_waiting=None, last=int(time.time()), last_n=n)
+        log(f"shared fun facts for {n} song{'s' if n != 1 else ''} on GitHub ({why})")
+        return n, f"Shared {n} song{'s' if n != 1 else ''}. Everyone gets them with their next update."
+
+
+def share_tick():
+    st = share_state()
+    if not publish_key() or not st.get("auto", True):
+        return
+    n = facts_waiting()
+    if not n:
+        if st.get("first_waiting"):
+            share_state_set(first_waiting=None)
+        return
+    first = st.get("first_waiting") or share_state_set(first_waiting=int(time.time()))["first_waiting"]
+    if n >= SHARE_BATCH or time.time() - first >= SHARE_WAIT:
+        publish_facts(f"{n} songs waiting" if n >= SHARE_BATCH else "a week's worth")
+
+
+def share_keeper():
+    """Shares waiting fun facts by itself, in batches (checked every hour)."""
+    time.sleep(90)
+    while True:
+        try:
+            share_tick()
+        except Exception as e:
+            log(f"sharing fun facts didn't work: {e}")
+        time.sleep(3600)
+
+
+@app.get("/api/facts/export")
+def export_facts():
+    """facts.json as it would be with your own changes added, how many songs are waiting, and how
+    sharing is set up."""
+    songs, body = build_facts(shared_songs()["songs"])
+    st = share_state()
+    return jsonify(text=body, songs=len(songs), yours=len(notes()), waiting=facts_waiting(songs),
+                   repo=update_repo(), can_share=bool(publish_key()), auto=st.get("auto", True),
+                   batch=SHARE_BATCH, first_waiting=st.get("first_waiting"), last=st.get("last"), last_n=st.get("last_n"))
+
+
+@app.post("/api/facts/share")
+def share_now():
+    try:
+        n, msg = publish_facts()
+    except Exception as e:
+        return jsonify(ok=False, msg=f"Couldn't share: {e}"), 502
+    return jsonify(ok=True, n=n, msg=msg)
+
+
+@app.post("/api/facts/settings")
+def share_settings():
+    d = request.get_json(silent=True) or {}
+    if "auto" in d:
+        share_state_set(auto=bool(d["auto"]))
+    if "key" in d:
+        key = str(d.get("key") or "").strip()
+        if not key:
+            PUBLISH_TOKEN.unlink(missing_ok=True)
+            return jsonify(ok=True)
+        if not re.fullmatch(r"[A-Za-z0-9_]{20,255}", key) or not update_repo():
+            return jsonify(ok=False, msg="That doesn't look like a GitHub key."), 400
+        r = requests.get(f"{UPDATE_API}/repos/{update_repo()}", timeout=20,
+                         headers={"Authorization": "Bearer " + key, "User-Agent": "waltz", "Accept": "application/vnd.github+json"})
+        if r.status_code != 200:
+            return jsonify(ok=False, msg="GitHub didn't accept that key."), 400
+        if not (r.json().get("permissions") or {}).get("push"):
+            return jsonify(ok=False, msg="That key can't change this repository. Give it Contents: Read and write."), 400
+        PUBLISH_TOKEN.write_text(key, "utf-8")
+    return jsonify(ok=True)
 
 
 # ======================= sheet music (classical) =======================
@@ -4203,7 +4355,7 @@ def _check_update(repo):
         import subprocess
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(BASE / "requirements.txt")])
     # Only the player page changed: phones pick it up on their own, nothing to restart.
-    return any(not c.startswith("static/") for c in changed)
+    return any(not c.startswith("static/") and c != "facts.json" for c in changed)
 
 
 def update_now():
@@ -4305,6 +4457,7 @@ if __name__ == "__main__":
     if os.environ.get("TUNES_SERVICE") == "1":
         threading.Thread(target=nightly_restart, daemon=True).start()
         threading.Thread(target=auto_update, daemon=True).start()
+        threading.Thread(target=share_keeper, daemon=True).start()
         print(time.strftime("[%Y-%m-%d %H:%M] Waltz ") + version_info()[0] + " is running in the background on port " + str(PORT), flush=True)
         if re.search(r"[\\/]OneDrive( - [^\\/]+)?[\\/]", str(BASE)):
             log("Waltz's folder is inside OneDrive, which uploads every song it keeps. "

@@ -184,10 +184,11 @@ hidden lines belong to the song: every upload of it with the same name and artis
 has its own (`data/songinfo.json`).
 
 **Fun facts for everyone.** `facts.json` comes with Waltz and its updates, so everyone using your Waltz
-gets the facts, trends and vibes in it (matched by the song's video, or else its name and artist, so another
-upload of the same song works too). To add yours: Settings > Share your fun facts > **Copy**, open
-`facts.json` on GitHub, paste over everything there and commit. Their Waltz picks it up with the next
-update. Anything in it is public, so keep personal notes out.
+gets the facts, trends and vibes in it (matched by the song's name and artist, so any upload of it works).
+As the owner, set it up once in Settings > Share your fun facts: make a GitHub key (fine-grained, only this
+repository, Contents: Read and write) and paste it there. Your PC then shares by itself, in batches: once
+10 songs have changes waiting, or a week after the first one, as one commit (or tap Share now). Songs you
+mark **Keep private** in their Edit screen are never shared. facts.json is public, like the rest of the repo.
 
 There are also a few hidden surprises. Have fun finding them.
 
