@@ -3065,7 +3065,7 @@ def wrapped(span, year, month, tz):
     start = picked[0][0]["at"]
     new_songs = sum(1 for v in by_song if first_ever.get(v, 0) >= start) if span != "all" else len(by_song)
     with info_lock:
-        bpms = {v: (INFO.get(v) or {}).get("bpm") for v in by_song}
+        bpms = {v: info_view(INFO.get(v) or {}).get("bpm") for v in by_song}
     bpms = {v: b for v, b in bpms.items() if b}
     tempo = None
     if bpms and sum(by_song[v] for v in bpms) >= 3:
@@ -3140,6 +3140,19 @@ def info_set(vid, **kw):
         tmp = INFO_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(INFO, ensure_ascii=False, separators=(",", ":")), "utf-8")
         os.replace(tmp, INFO_FILE)
+
+
+def info_view(have):
+    """A song's info with your own changes (have["mine"]) on top of what the PC worked out."""
+    have, mine = dict(have), have.get("mine") or {}
+    if mine.get("bpm"):
+        have["bpm"] = mine["bpm"]
+    if mine.get("key"):
+        have["key"] = mine["key"]
+    if mine.get("bpm") or mine.get("key"):
+        if have.get("bpm"):
+            have["feel"] = feel_word(have["bpm"], (have.get("key") or "").split(" ")[-1])
+    return have
 
 
 def song_feel(x, sr):
@@ -3370,15 +3383,52 @@ def about_song(vid):
             wait = True
     stale = ("wiki" in have and have["wiki"] is None and time.time() - (have.get("wiki_at") or 0) > 30 * 86400)\
         or (have.get("wiki") and have["wiki"].get("kind") == "song" and "trends" not in have["wiki"])
-    if "bpm" in have and have.get("bpm"):
-        have["vibe"] = vibe_word(have["bpm"], (have.get("key") or "").split(" ")[-1])
+    view = info_view(have)
+    if view.get("bpm"):
+        view["vibe"] = vibe_word(view["bpm"], (view.get("key") or "").split(" ")[-1])
+    if (have.get("mine") or {}).get("vibe"):
+        view["vibe"] = have["mine"]["vibe"]
     if title and ("wiki" not in have or stale) and time.time() - wiki_tried.get(vid, 0) > 600:
         if vid not in wiki_jobs:
             wiki_jobs.add(vid)
             threading.Thread(target=make_wiki, args=(vid, title, artist), daemon=True).start()
         wait = True
-    have.pop("wiki_at", None)
-    return jsonify(**have, wait=wait)
+    view.pop("wiki_at", None)
+    if not view.get("mine"):
+        view.pop("mine", None)
+    return jsonify(**view, wait=wait)
+
+
+@app.put("/api/about/<vid>")
+def edit_song_info(vid):
+    """Your own changes to a song's info: its tempo and key (when the PC's guess is off), its vibe, your
+    own facts and trends, and Wikipedia facts to hide. Kept apart from what the PC works out, so a new
+    measurement or Wikipedia lookup never undoes them."""
+    if not ID_RE.match(vid):
+        abort(404)
+    d = request.get_json(silent=True) or {}
+    keys = {f"{k} {m}" for k in KEYS for m in ("major", "minor")}
+    text = lambda v, n: re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+    lines = lambda v, n: [x for x in (text(x, 400) for x in (v if isinstance(v, list) else [])[:n]) if x]
+    mine = {}
+    try:
+        bpm = int(round(float(d.get("bpm") or 0)))
+    except (TypeError, ValueError):
+        bpm = 0
+    if 30 <= bpm <= 300:
+        mine["bpm"] = bpm
+    if text(d.get("key"), 20) in keys:
+        mine["key"] = text(d.get("key"), 20)
+    for k, n in (("vibe", 60),):
+        if text(d.get(k), n):
+            mine[k] = text(d.get(k), n)
+    for k, n in (("facts", 10), ("trends", 10), ("hide", 20)):
+        if lines(d.get(k), n):
+            mine[k] = lines(d.get(k), n)
+    info_set(vid, mine=mine)
+    with info_lock:
+        view = info_view(INFO.get(vid) or {})
+    return jsonify(ok=True, mine=mine, bpm=view.get("bpm"), key=view.get("key"))
 
 
 # ======================= sheet music (classical) =======================

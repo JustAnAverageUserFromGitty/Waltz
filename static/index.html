@@ -296,6 +296,13 @@ button.offbadge{color:var(--gold2)}
 #fFeel{border:0;background:none;color:var(--gold2);font:600 11px var(--sans);letter-spacing:.04em;padding:2px 8px;border-radius:10px;background:#ffffff0f}
 .achips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
 .achip{background:var(--card2);border-radius:12px;padding:10px 8px;text-align:center}.achip small{display:block;color:var(--sub);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.achip b{font-size:16px}
+.aedit{margin-left:auto;background:var(--card2);color:var(--ink,#f3ead9);border:0;border-radius:99px;padding:7px 14px;font:inherit;font-size:14px}
+.about .mine{font-size:10px;letter-spacing:.06em;text-transform:uppercase;background:var(--card2);color:var(--gold2);border-radius:6px;padding:1px 5px;vertical-align:1px}
+.aform{display:flex;flex-direction:column;gap:12px;margin-top:6px}.aform label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--sub)}.aform label i{font-size:11.5px;opacity:.8}
+.aform input,.aform select,.aform textarea{background:var(--card2);color:inherit;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px;font:inherit;font-size:16px;color:#f3ead9;width:100%;box-sizing:border-box}
+.aform .arow{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ahide{display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--sub)}.ahide b{color:#f3ead9;font-weight:600}
+.ahide .chk{flex-direction:row;align-items:flex-start;gap:10px;color:#e6dccb;font-size:13.5px;line-height:1.4}.ahide .chk input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--gold2)}
+.abtns{display:flex;gap:10px;justify-content:flex-end;margin:4px 0 8px}.abtns button{border:0;border-radius:99px;padding:10px 20px;font:inherit;font-size:15px}.abtns .ghost{background:var(--card2);color:#f3ead9}.abtns .pri{background:var(--gold2);color:#1a140c;font-weight:600}
 .vibe{background:linear-gradient(120deg,rgba(201,71,95,.22),rgba(30,163,122,.18));border-radius:12px;padding:10px 12px;margin:-4px 0 14px}.vibe small{display:block;color:var(--sub);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.vibe b{display:block;font-size:16px;margin:2px 0}.vibe i{color:var(--sub);font-size:11.5px}
 .about h3{font-family:var(--serif);font-weight:400;font-size:19px;margin:14px 0 6px}.about p,.about li{font-size:14px;line-height:1.5;color:#e6dccb}
 .about ul{padding-left:18px;margin:6px 0}.about li{margin:4px 0}.about a{color:var(--gold2);font-size:14px;display:inline-block;margin:8px 0 4px}
@@ -2062,18 +2069,25 @@ async function feelChip() {
 }
 $('#fFeel').onclick = () => queue[qi] && showAbout(queue[qi]);
 async function showAbout(t) {
-  openSheet(''); const sh = $('#sheet'); sh.dataset.about = t.id; sh.onclick = null;
+  openSheet(''); const sh = $('#sheet'); sh.dataset.about = t.id; sh.dataset.editing = ''; sh.onclick = null;
   const draw = d => {
     if (!sh.classList.contains('open') || sh.dataset.about !== t.id) return false;
+    if (sh.dataset.editing) return true;
     const plays = (lib.plays || {})[t.id] || 0, first = (lib.log || []).find(e => e[0] === t.id)?.[1];
-    const wait = !d || d.wait, w = d?.wiki, chip = (k, v) => `<div class="achip"><small>${k}</small><b>${esc(v || (wait ? '…' : '—'))}</b></div>`;
-    sh.innerHTML = `<div class="hdr"><div class="cov" style="width:48px;height:48px;background-image:url('${artSrc(t)}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span>${esc(t.artist)}</span></div></div></div>
+    const wait = !d || d.wait, w = d?.wiki, mine = d?.mine || {}, hide = new Set(mine.hide || []);
+    const chip = (k, v) => `<div class="achip"><small>${k}</small><b>${esc(v || (wait ? '…' : '—'))}</b></div>`;
+    const li = (arr, own) => arr.map(f => `<li>${esc(f)}${own ? ' <span class="mine">you</span>' : ''}</li>`).join('');
+    const facts = (w?.facts || []).filter(f => !hide.has(f)), trends = (w?.trends || []).filter(f => !hide.has(f));
+    const myFacts = mine.facts || [], myTrends = mine.trends || [], about = w && !hide.has(w.about) ? w.about : '';
+    const factsPart = (w || myFacts.length) ? `<h3>${w?.kind === 'artist' ? 'About ' + esc(t.artist) : 'Fun facts'}</h3>${about ? `<p>${esc(about)}</p>` : ''}${facts.length || myFacts.length ? `<ul>${li(myFacts, true)}${li(facts)}</ul>` : ''}`
+      : !canStream() ? '<p class="muted">Tempo, key and fun facts come from your PC, which isn\'t reachable right now.</p>'
+      : wait ? '<h3>Fun facts</h3><p class="muted">Looking it up…</p>' : '<h3>Fun facts</h3><p class="muted">Wikipedia has nothing on this one.</p>';
+    sh.innerHTML = `<div class="hdr"><div class="cov" style="width:48px;height:48px;background-image:url('${artSrc(t)}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span>${esc(t.artist)}</span></div></div>${d && canStream() ? '<button class="aedit" data-edit>Edit</button>' : ''}</div>
       <div class="achips">${chip('Tempo', d?.bpm ? d.bpm + ' BPM' : '')}${chip('Key', d?.key)}${chip('Feel', d?.feel)}</div>
-      ${d?.vibe ? `<div class="vibe"><small>Vibe</small><b>${esc(d.vibe)}</b><i>Waltz's guess from the tempo and key</i></div>` : ''}
+      ${d?.vibe ? `<div class="vibe"><small>Vibe</small><b>${esc(d.vibe)}</b><i>${mine.vibe ? 'Your pick' : 'Waltz\'s guess from the tempo and key'}</i></div>` : ''}
       <div class="about"><h3>You &amp; this song</h3><p>${plays ? `You've played it ${plays} time${plays === 1 ? '' : 's'}` : 'Your first time playing it'}${first ? `, first on ${new Date(first).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}.</p>
-      ${w ? `<h3>${w.kind === 'artist' ? 'About ' + esc(t.artist) : 'Fun facts'}</h3><p>${esc(w.about)}</p>${w.facts?.length ? `<ul>${w.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}${w.trends?.length ? `<h3>On the internet</h3><ul>${w.trends.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>`
-        : !canStream() ? '<p class="muted">Tempo, key and fun facts come from your PC, which isn\'t reachable right now.</p>'
-        : wait ? '<h3>Fun facts</h3><p class="muted">Looking it up…</p>' : '<h3>Fun facts</h3><p class="muted">Wikipedia has nothing on this one.</p>'}</div>`;
+      ${factsPart}${trends.length || myTrends.length ? `<h3>On the internet</h3><ul>${li(myTrends, true)}${li(trends)}</ul>` : ''}${w ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>` : ''}</div>`;
+    const e = sh.querySelector('[data-edit]'); if (e) e.onclick = () => editAbout(t, d, draw);
     return true;
   };
   draw(aboutData.get(t.id));
@@ -2083,6 +2097,42 @@ async function showAbout(t) {
     if (!draw(d) || !d.wait) { if (queue[qi]?.id === t.id) feelChip(); return; }
     await new Promise(r => setTimeout(r, 3000));
   }
+}
+/* Your own changes to a song's info, kept on the PC (so every device sees them, and a new lookup
+   never undoes them): tempo and key when the PC's guess is off, the vibe, your own facts and
+   trends, and Wikipedia lines to hide. */
+const VIBES = ['Low cortisol, slow Sunday', "Low cortisol, everything's easy", 'Main character walk', 'Gym, no days off', 'Zoomies', '3 a.m. in your feelings', 'Night drive', 'Main character, rainy window', 'Villain era', 'Summer road trip', 'Study session', 'Crying in the car', 'Getting ready to go out'];
+const ABOUT_KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'].flatMap(k => [k + ' major', k + ' minor']);
+function editAbout(t, d, draw) {
+  const sh = $('#sheet'), mine = d.mine || {}, w = d.wiki, hide = new Set(mine.hide || []);
+  sh.dataset.editing = '1';
+  const wikiLines = w ? [w.about, ...(w.facts || []), ...(w.trends || [])].filter(Boolean) : [];
+  const measured = { bpm: mine.bpm ? '' : d.bpm, key: mine.key ? '' : d.key };
+  sh.innerHTML = `<div class="hdr"><div class="meta"><div class="t">Edit: ${esc(t.title)}</div><div class="a"><span>Saved on your PC, so all your devices see it</span></div></div></div>
+    <form class="aform">
+      <div class="arow"><label>Tempo (BPM)<input name="bpm" type="number" inputmode="numeric" min="30" max="300" value="${mine.bpm || ''}" placeholder="${measured.bpm || 'PC\'s guess'}"></label>
+      <label>Key<select name="key"><option value="">${d.key && !mine.key ? 'PC\'s guess (' + esc(d.key) + ')' : 'PC\'s guess'}</option>${ABOUT_KEYS.map(k => `<option${mine.key === k ? ' selected' : ''}>${k}</option>`).join('')}</select></label></div>
+      <label>Vibe<input name="vibe" list="vibes" maxlength="60" value="${esc(mine.vibe || '')}" placeholder="Leave empty for Waltz's guess"><datalist id="vibes">${VIBES.map(v => `<option value="${esc(v)}">`).join('')}</datalist></label>
+      <label>Your fun facts <i>one per line</i><textarea name="facts" rows="3" placeholder="My dad played this on every road trip">${esc((mine.facts || []).join('\n'))}</textarea></label>
+      <label>Trends it was in <i>one per line</i><textarea name="trends" rows="3" placeholder="Used in low-cortisol TikToks">${esc((mine.trends || []).join('\n'))}</textarea></label>
+      ${wikiLines.length ? `<div class="ahide"><b>From Wikipedia</b> <i>untick anything wrong to hide it</i>${wikiLines.map((f, i) => `<label class="chk"><input type="checkbox" data-i="${i}"${hide.has(f) ? '' : ' checked'}><span>${esc(f)}</span></label>`).join('')}</div>` : ''}
+      <div class="abtns"><button type="button" class="ghost" data-cancel>Cancel</button><button type="submit" class="pri">Save</button></div>
+    </form>`;
+  const f = sh.querySelector('form'), back = dd => { sh.dataset.editing = ''; draw(dd); };
+  f.querySelector('[data-cancel]').onclick = () => back(aboutData.get(t.id) || d);
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const L = n => f[n].value.split('\n').map(x => x.trim()).filter(Boolean);
+    const body = { bpm: +f.bpm.value || 0, key: f.key.value, vibe: f.vibe.value.trim(), facts: L('facts'), trends: L('trends'),
+      hide: [...f.querySelectorAll('.ahide input')].filter(c => !c.checked).map(c => wikiLines[+c.dataset.i]) };
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      const r = await api('/api/about/' + t.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error();
+      const dd = await fetchAbout(t, true); sfx('success'); toast('Saved'); back(dd);
+      if (queue[qi]?.id === t.id) feelChip();
+    } catch (e) { btn.disabled = false; btn.textContent = 'Save'; if (e.message !== 'login') { sfx('error'); toast("Couldn't reach your PC"); } }
+  };
 }
 
 /* ================= Waltz Wrapped =================
