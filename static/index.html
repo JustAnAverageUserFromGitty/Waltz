@@ -294,7 +294,7 @@ button.offbadge{color:var(--gold2)}
 }
 /* ---- about this song ---- */
 #fFeel{border:0;background:none;color:var(--gold2);font:600 11px var(--sans);letter-spacing:.04em;padding:2px 8px;border-radius:10px;background:#ffffff0f}
-.achips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
+.achips{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:4px 0 14px}
 .achip{background:var(--card2);border-radius:12px;padding:10px 8px;text-align:center}.achip small{display:block;color:var(--sub);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.achip b{font-size:16px}
 .aedit{margin-left:auto;background:var(--card2);color:var(--ink,#f3ead9);border:0;border-radius:99px;padding:7px 14px;font:inherit;font-size:14px}
 .about .mine{font-size:10px;letter-spacing:.06em;text-transform:uppercase;background:var(--card2);color:var(--gold2);border-radius:6px;padding:1px 5px;vertical-align:1px}
@@ -2088,7 +2088,7 @@ async function showAbout(t) {
       : !canStream() ? '<p class="muted">Tempo, key and fun facts come from your PC, which isn\'t reachable right now.</p>'
       : wait ? '<h3>Fun facts</h3><p class="muted">Looking it up…</p>' : '<h3>Fun facts</h3><p class="muted">Wikipedia has nothing on this one.</p>';
     sh.innerHTML = `<div class="hdr"><div class="cov" style="width:48px;height:48px;background-image:url('${artSrc(t)}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span>${esc(t.artist)}</span></div></div>${d && canStream() ? '<button class="aedit" data-edit>Edit</button>' : ''}</div>
-      <div class="achips">${chip('Tempo', d?.bpm ? d.bpm + ' BPM' : '')}${chip('Key', d?.key)}${chip('Feel', d?.feel)}</div>
+      <div class="achips">${chip('Tempo', d?.bpm ? d.bpm + ' BPM' : '')}${chip('Key', d?.key)}</div>
       ${d?.vibe ? `<div class="vibe"><small>Vibe</small><b>${esc(d.vibe)}</b><i>${mine.vibe ? 'Your pick' : shd.vibe ? 'Hand-picked' : 'Waltz\'s guess from the tempo and key'}</i></div>` : ''}
       <div class="about"><h3>You &amp; this song</h3><p>${plays ? `You've played it ${plays} time${plays === 1 ? '' : 's'}` : 'Your first time playing it'}${first ? `, first on ${new Date(first).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}.</p>
       ${factsPart}${trends.length || myTrends.length || shTrends.length ? `<h3>On the internet</h3><ul>${li(myTrends, true)}${li(shTrends)}${li(trends)}</ul>` : ''}${w ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>` : ''}</div>`;
@@ -2106,8 +2106,7 @@ async function showAbout(t) {
 /* Your own changes to a song's info, kept on the PC (so every device sees them, and a new lookup
    never undoes them): tempo and key when the PC's guess is off, the vibe, your own facts and
    trends, and Wikipedia lines to hide. */
-const VIBES = ['Low cortisol, slow Sunday', "Low cortisol, everything's easy", 'Main character walk', 'Gym, no days off', 'Zoomies', '3 a.m. in your feelings', 'Night drive', 'Main character, rainy window', 'Villain era', 'Summer road trip', 'Study session', 'Crying in the car', 'Getting ready to go out'];
-const FEELS = ['Mellow', 'Feel-good', 'Upbeat', 'Moody', 'Bittersweet', 'Intense', 'Dreamy', 'Hype', 'Nostalgic', 'Romantic', 'Chill', 'Sad', 'Angry', 'Epic', 'Cozy'];
+const VIBES = ['Low cortisol, slow Sunday', "Low cortisol, everything's easy", 'Main character walk', 'Gym, no days off', 'Zoomies', '3 a.m. in your feelings', 'Night drive', 'Main character, rainy window', 'Villain era', 'Summer road trip', 'Study session', 'Crying in the car', 'Getting ready to go out', 'Nostalgic', 'Romantic', 'Dreamy', 'Cozy', 'Hype', 'Epic'];
 const ABOUT_KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'].flatMap(k => [k + ' major', k + ' minor']);
 function editAbout(t, d, draw) {
   const sh = $('#sheet'), mine = d.mine || {}, w = d.wiki, hide = new Set(mine.hide || []);
@@ -2118,7 +2117,6 @@ function editAbout(t, d, draw) {
     <form class="aform">
       <div class="arow"><label>Tempo (BPM)<input name="bpm" type="number" inputmode="numeric" min="30" max="300" value="${mine.bpm || ''}" placeholder="${measured.bpm || 'PC\'s guess'}"></label>
       <label>Key<select name="key"><option value="">${d.key && !mine.key ? 'PC\'s guess (' + esc(d.key) + ')' : 'PC\'s guess'}</option>${ABOUT_KEYS.map(k => `<option${mine.key === k ? ' selected' : ''}>${k}</option>`).join('')}</select></label></div>
-      <label>Feel<input name="feel" list="feels" maxlength="24" value="${esc(mine.feel || '')}" placeholder="${d.feel && !mine.feel ? esc(d.feel) + ' (PC\'s guess)' : 'Leave empty for the PC\'s guess'}"><datalist id="feels">${FEELS.map(v => `<option value="${esc(v)}">`).join('')}</datalist></label>
       <label>Vibe<input name="vibe" list="vibes" maxlength="60" value="${esc(mine.vibe || '')}" placeholder="Leave empty for Waltz's guess"><datalist id="vibes">${VIBES.map(v => `<option value="${esc(v)}">`).join('')}</datalist></label>
       <label>Your fun facts <i>one per line</i><textarea name="facts" rows="3" placeholder="My dad played this on every road trip">${esc((mine.facts || []).join('\n'))}</textarea></label>
       <label>Trends it was in <i>one per line</i><textarea name="trends" rows="3" placeholder="Used in low-cortisol TikToks">${esc((mine.trends || []).join('\n'))}</textarea></label>
@@ -2130,7 +2128,7 @@ function editAbout(t, d, draw) {
   f.onsubmit = async ev => {
     ev.preventDefault();
     const L = n => f[n].value.split('\n').map(x => x.trim()).filter(Boolean);
-    const body = { title: t.title || '', artist: t.artist || '', bpm: +f.bpm.value || 0, key: f.key.value, vibe: f.vibe.value.trim(), feel: f.feel.value.trim(), facts: L('facts'), trends: L('trends'),
+    const body = { title: t.title || '', artist: t.artist || '', bpm: +f.bpm.value || 0, key: f.key.value, vibe: f.vibe.value.trim(), facts: L('facts'), trends: L('trends'),
       hide: [...f.querySelectorAll('.ahide input')].filter(c => !c.checked).map(c => wikiLines[+c.dataset.i]) };
     const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Saving…';
     try {

@@ -168,7 +168,7 @@ The PC keeps every play in `data/plays.jsonl` (minutes are worked out from the s
 ## About this song
 
 The player shows each song's **BPM and key** under the seek bar. Tap them, or ⋯ > About this song, for
-its tempo, key and feel, how often you've played it, and a few fun facts from Wikipedia. The PC measures
+its tempo, key and vibe, how often you've played it, and a few fun facts from Wikipedia. The PC measures
 the tempo and key itself from its copy of the song (both are estimates), and keeps them in
 `data/songinfo.json`.
 
@@ -177,7 +177,7 @@ Waltz's own guess from the tempo and key, not something it looked up. Under **On
 trends a song was part of (TikTok sounds, memes, viral comebacks), when its Wikipedia article mentions them.
 
 Tap **Edit** on that screen to change any of it: fix the tempo or key when the PC's guess is off, pick
-your own feel and vibe, add your own fun facts and trends, or hide a Wikipedia line that's wrong. Your changes are
+your own vibe, add your own fun facts and trends, or hide a Wikipedia line that's wrong. Your changes are
 saved on the PC (in `data/songinfo.json`), so every device sees them, and a new lookup never undoes them.
 
 **Fun facts for everyone.** `facts.json` comes with Waltz and its updates, so everyone using your Waltz
