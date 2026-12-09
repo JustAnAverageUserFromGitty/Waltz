@@ -2239,7 +2239,9 @@ const SOUNDS = {
   on: (T, N) => { N(0, 3000, .12, .01); T(880, .01, .06, { vol: .09 }); T(1320, .05, .09, { vol: .08 }); },
   off: (T, N) => { N(0, 2400, .12, .01); T(1100, .01, .06, { vol: .08 }); T(740, .05, .09, { vol: .07 }); },
   like: (T) => { T(880, 0, .09, { vol: .09, to: 1320 }); T(1760, .07, .18, { vol: .05 }); T(2637, .12, .22, { vol: .025 }); },
-  success: (T) => [1047, 1319, 1568, 2093].forEach((f, i) => { T(f, i * .065, .4, { vol: .07 - i * .008 }); T(f * 2, i * .065, .12, { vol: .015 }); }),
+  // "done": two quick glassy bell notes going up (its own sound, in the spirit of a payment chime)
+  success: (T) => [[1175, 0, .075], [1760, .085, .07]].forEach(([f, at, v]) => {
+    T(f, at, .7, { vol: v, attack: .002 }); T(f * 2, at, .28, { vol: v * .28, attack: .002 }); T(f * 3.01, at, .12, { vol: v * .1, attack: .002 }); }),
   party: (T) => [784, 988, 1175, 1568, 1976, 2349].forEach((f, i) => T(f, i * .05, .35, { vol: .06, type: i % 2 ? 'triangle' : 'sine' })),
   error: (T) => { T(233, 0, .12, { type: 'square', vol: .03 }); T(196, .14, .18, { type: 'square', vol: .03 }); },
   update: (T) => { T(392, 0, .35, { type: 'triangle', vol: .06, to: 1175 }); T(1568, .3, .2, { vol: .05 }); },
