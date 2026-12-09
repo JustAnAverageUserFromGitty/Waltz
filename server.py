@@ -3068,7 +3068,7 @@ def wrapped(span, year, month, tz):
     start = picked[0][0]["at"]
     new_songs = sum(1 for v in by_song if first_ever.get(v, 0) >= start) if span != "all" else len(by_song)
     with info_lock:
-        bpms = {v: info_view(INFO.get(v) or {}).get("bpm") for v in by_song}
+        bpms = {v: info_view(INFO.get(v) or {}, shared_for(v)).get("bpm") for v in by_song}
     bpms = {v: b for v, b in bpms.items() if b}
     tempo = None
     if bpms and sum(by_song[v] for v in bpms) >= 3:
@@ -3145,14 +3145,53 @@ def info_set(vid, **kw):
         os.replace(tmp, INFO_FILE)
 
 
-def info_view(have):
-    """A song's info with your own changes (have["mine"]) on top of what the PC worked out."""
-    have, mine = dict(have), have.get("mine") or {}
-    if mine.get("bpm"):
-        have["bpm"] = mine["bpm"]
-    if mine.get("key"):
-        have["key"] = mine["key"]
-    if mine.get("bpm") or mine.get("key"):
+# Fun facts for everyone: facts.json, next to this file, comes with Waltz and its updates, so
+# everyone who uses this Waltz gets them. Each song in it is found by its video's id, or else
+# by its name and artist (a friend may have played another upload of the same song).
+SHARED_FILE = BASE / "facts.json"
+_shared = {"mtime": None, "by_id": {}, "by_name": {}, "songs": []}
+shared_lock = threading.Lock()
+
+
+def song_key(title, artist):
+    return plain(song_core(title, artist)) + "|" + plain(main_artist(artist))
+
+
+def shared_songs():
+    """facts.json's songs (read again whenever the file changes, e.g. after an update)."""
+    with shared_lock:
+        try:
+            m = SHARED_FILE.stat().st_mtime
+        except OSError:
+            m = 0
+        if m != _shared["mtime"]:
+            songs = []
+            if m:
+                try:
+                    songs = json.loads(SHARED_FILE.read_text("utf-8")).get("songs") or []
+                except Exception as e:
+                    log(f"facts.json couldn't be read (is a comma or quote missing?): {e}")
+            songs = [x for x in songs if isinstance(x, dict)]
+            _shared.update(mtime=m, songs=songs, by_id={x["id"]: x for x in songs if x.get("id")},
+                           by_name={song_key(x.get("title"), x.get("artist")): x for x in songs if x.get("title")})
+        return _shared
+
+
+def shared_for(vid, title="", artist=""):
+    sh = shared_songs()
+    x = sh["by_id"].get(vid) or (sh["by_name"].get(song_key(title, artist)) if title else None)
+    return dict(x) if x else {}
+
+
+def info_view(have, shared=None):
+    """A song's info with facts.json's (shared) and your own changes (have["mine"]) on top of what
+    the PC worked out. Yours win."""
+    have, mine, shared = dict(have), have.get("mine") or {}, shared or {}
+    for k in ("bpm", "key"):
+        v = mine.get(k) or shared.get(k)
+        if v:
+            have[k] = v
+    if mine.get("bpm") or mine.get("key") or shared.get("bpm") or shared.get("key"):
         if have.get("bpm"):
             have["feel"] = feel_word(have["bpm"], (have.get("key") or "").split(" ")[-1])
     return have
@@ -3386,11 +3425,14 @@ def about_song(vid):
             wait = True
     stale = ("wiki" in have and have["wiki"] is None and time.time() - (have.get("wiki_at") or 0) > 30 * 86400)\
         or (have.get("wiki") and have["wiki"].get("kind") == "song" and "trends" not in have["wiki"])
-    view = info_view(have)
+    shared = shared_for(vid, title, artist)
+    view = info_view(have, shared)
     if view.get("bpm"):
         view["vibe"] = vibe_word(view["bpm"], (view.get("key") or "").split(" ")[-1])
-    if (have.get("mine") or {}).get("vibe"):
-        view["vibe"] = have["mine"]["vibe"]
+    if (have.get("mine") or {}).get("vibe") or shared.get("vibe"):
+        view["vibe"] = (have.get("mine") or {}).get("vibe") or shared["vibe"]
+    if any(shared.get(k) for k in ("vibe", "facts", "trends", "hide")):
+        view["shared"] = {k: shared[k] for k in ("vibe", "facts", "trends", "hide") if shared.get(k)}
     if title and ("wiki" not in have or stale) and time.time() - wiki_tried.get(vid, 0) > 600:
         if vid not in wiki_jobs:
             wiki_jobs.add(vid)
@@ -3428,10 +3470,34 @@ def edit_song_info(vid):
     for k, n in (("facts", 10), ("trends", 10), ("hide", 20)):
         if lines(d.get(k), n):
             mine[k] = lines(d.get(k), n)
-    info_set(vid, mine=mine)
+    info_set(vid, mine=mine, name=[text(d.get("title"), 200), text(d.get("artist"), 200)])
+    return jsonify(ok=True, mine=mine)
+
+
+@app.get("/api/facts/export")
+def export_facts():
+    """facts.json as it would be with your own changes added: to put on GitHub, so that everyone
+    who uses this Waltz gets them with the next update."""
+    by = {}
+    for x in shared_songs()["songs"]:
+        by[x.get("id") or song_key(x.get("title"), x.get("artist"))] = dict(x)
+    mine_n = 0
     with info_lock:
-        view = info_view(INFO.get(vid) or {})
-    return jsonify(ok=True, mine=mine, bpm=view.get("bpm"), key=view.get("key"))
+        items = [(v, dict(i)) for v, i in INFO.items() if i.get("mine")]
+    for vid, i in items:
+        t, a = (i.get("name") or ["", ""])[:2]
+        x = by.pop(vid, None) or by.pop(song_key(t, a), None) or {}
+        x.update(id=vid, title=t or x.get("title", ""), artist=a or x.get("artist", ""))
+        for k in ("bpm", "key", "vibe", "facts", "trends", "hide"):
+            if i["mine"].get(k):
+                x[k] = i["mine"][k]
+        by[vid] = x
+        mine_n += 1
+    order = ("id", "title", "artist", "bpm", "key", "vibe", "facts", "trends", "hide")
+    songs = sorted(({k: x[k] for k in order if x.get(k)} for x in by.values()),
+                   key=lambda x: (plain(x.get("artist")), plain(x.get("title"))))
+    body = "{\n  \"songs\": [\n" + ",\n".join("    " + json.dumps(x, ensure_ascii=False) for x in songs) + "\n  ]\n}\n"
+    return jsonify(text=body, songs=len(songs), yours=mine_n, repo=update_repo())
 
 
 # ======================= sheet music (classical) =======================

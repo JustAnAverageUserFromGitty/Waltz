@@ -180,6 +180,12 @@ Tap **Edit** on that screen to change any of it: fix the tempo or key when the P
 your own vibe, add your own fun facts and trends, or hide a Wikipedia line that's wrong. Your changes are
 saved on the PC (in `data/songinfo.json`), so every device sees them, and a new lookup never undoes them.
 
+**Fun facts for everyone.** `facts.json` comes with Waltz and its updates, so everyone using your Waltz
+gets the facts, trends and vibes in it (matched by the song's video, or else its name and artist, so another
+upload of the same song works too). To add yours: Settings > Share your fun facts > **Copy**, open
+`facts.json` on GitHub, paste over everything there and commit. Their Waltz picks it up with the next
+update. Anything in it is public, so keep personal notes out.
+
 There are also a few hidden surprises. Have fun finding them.
 
 ## Event songs

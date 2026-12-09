@@ -303,6 +303,9 @@ button.offbadge{color:var(--gold2)}
 .aform .arow{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ahide{display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--sub)}.ahide b{color:#f3ead9;font-weight:600}
 .ahide .chk{flex-direction:row;align-items:flex-start;gap:10px;color:#e6dccb;font-size:13.5px;line-height:1.4}.ahide .chk input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--gold2)}
 .abtns{display:flex;gap:10px;justify-content:flex-end;margin:4px 0 8px}.abtns button{border:0;border-radius:99px;padding:10px 20px;font:inherit;font-size:15px}.abtns .ghost{background:var(--card2);color:#f3ead9}.abtns .pri{background:var(--gold2);color:#1a140c;font-weight:600}
+.about .steps{padding-left:20px;margin:6px 0 10px}.about .steps li{margin:4px 0}
+.lbtn{display:inline-flex!important;align-items:center;margin:0!important;border-radius:99px;padding:10px 16px;font-size:15px!important;background:var(--card2);color:#f3ead9!important;text-decoration:none}
+.factsout{width:100%;box-sizing:border-box;margin-top:10px;background:var(--card2);color:#e6dccb;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px;font:12px/1.4 ui-monospace,Menlo,monospace}
 .vibe{background:linear-gradient(120deg,rgba(201,71,95,.22),rgba(30,163,122,.18));border-radius:12px;padding:10px 12px;margin:-4px 0 14px}.vibe small{display:block;color:var(--sub);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.vibe b{display:block;font-size:16px;margin:2px 0}.vibe i{color:var(--sub);font-size:11.5px}
 .about h3{font-family:var(--serif);font-weight:400;font-size:19px;margin:14px 0 6px}.about p,.about li{font-size:14px;line-height:1.5;color:#e6dccb}
 .about ul{padding-left:18px;margin:6px 0}.about li{margin:4px 0}.about a{color:var(--gold2);font-size:14px;display:inline-block;margin:8px 0 4px}
@@ -958,6 +961,7 @@ function render() {
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Just for fun</h2>
       <div class="set"><button class="item" data-sfx><span>Sounds<br><span class="muted" style="font-size:12px">${sfxOn() ? 'On' : 'Off'} · Little clicks and chimes as you use Waltz. How loud, which ones, or your own sounds</span></span><span class="muted">›</span></button></div>
+      <div class="set"><button class="item" data-sharefacts><span>Share your fun facts<br><span class="muted" style="font-size:12px">Put the facts, trends and vibes you added on GitHub, so everyone using your Waltz gets them with the next update</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
       <div class="set"><button class="item" data-pcmenu><span>Turn off the screen, shut down, update<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
@@ -1133,6 +1137,7 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-wrapped]')) return openWrapped();
   if (t.closest('[data-pcmenu]')) return pcMenu();
   if (t.closest('[data-sfx]')) return soundsSheet();
+  if (t.closest('[data-sharefacts]')) return shareFactsSheet();
   if (t.closest('[data-screenoff]')) return pcScreenOff();
   if (t.closest('[data-tidy]')) return pcTidy();
   if (t.closest('[data-discord]')) { localStorage.setItem('discord', discordOn() ? '0' : '1'); tellDiscord(true); toast(discordOn() ? 'Discord shows what you play (while it is open on your PC)' : 'Discord no longer shows what you play'); return render(); }
@@ -2074,19 +2079,19 @@ async function showAbout(t) {
     if (!sh.classList.contains('open') || sh.dataset.about !== t.id) return false;
     if (sh.dataset.editing) return true;
     const plays = (lib.plays || {})[t.id] || 0, first = (lib.log || []).find(e => e[0] === t.id)?.[1];
-    const wait = !d || d.wait, w = d?.wiki, mine = d?.mine || {}, hide = new Set(mine.hide || []);
+    const wait = !d || d.wait, w = d?.wiki, mine = d?.mine || {}, shd = d?.shared || {}, hide = new Set([...(mine.hide || []), ...(shd.hide || [])]);
     const chip = (k, v) => `<div class="achip"><small>${k}</small><b>${esc(v || (wait ? '…' : '—'))}</b></div>`;
     const li = (arr, own) => arr.map(f => `<li>${esc(f)}${own ? ' <span class="mine">you</span>' : ''}</li>`).join('');
     const facts = (w?.facts || []).filter(f => !hide.has(f)), trends = (w?.trends || []).filter(f => !hide.has(f));
-    const myFacts = mine.facts || [], myTrends = mine.trends || [], about = w && !hide.has(w.about) ? w.about : '';
-    const factsPart = (w || myFacts.length) ? `<h3>${w?.kind === 'artist' ? 'About ' + esc(t.artist) : 'Fun facts'}</h3>${about ? `<p>${esc(about)}</p>` : ''}${facts.length || myFacts.length ? `<ul>${li(myFacts, true)}${li(facts)}</ul>` : ''}`
+    const myFacts = mine.facts || [], myTrends = mine.trends || [], shFacts = (shd.facts || []).filter(f => !myFacts.includes(f)), shTrends = (shd.trends || []).filter(f => !myTrends.includes(f)), about = w && !hide.has(w.about) ? w.about : '';
+    const factsPart = (w || myFacts.length || shFacts.length) ? `<h3>${w?.kind === 'artist' ? 'About ' + esc(t.artist) : 'Fun facts'}</h3>${about ? `<p>${esc(about)}</p>` : ''}${facts.length || myFacts.length || shFacts.length ? `<ul>${li(myFacts, true)}${li(shFacts)}${li(facts)}</ul>` : ''}`
       : !canStream() ? '<p class="muted">Tempo, key and fun facts come from your PC, which isn\'t reachable right now.</p>'
       : wait ? '<h3>Fun facts</h3><p class="muted">Looking it up…</p>' : '<h3>Fun facts</h3><p class="muted">Wikipedia has nothing on this one.</p>';
     sh.innerHTML = `<div class="hdr"><div class="cov" style="width:48px;height:48px;background-image:url('${artSrc(t)}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span>${esc(t.artist)}</span></div></div>${d && canStream() ? '<button class="aedit" data-edit>Edit</button>' : ''}</div>
       <div class="achips">${chip('Tempo', d?.bpm ? d.bpm + ' BPM' : '')}${chip('Key', d?.key)}${chip('Feel', d?.feel)}</div>
-      ${d?.vibe ? `<div class="vibe"><small>Vibe</small><b>${esc(d.vibe)}</b><i>${mine.vibe ? 'Your pick' : 'Waltz\'s guess from the tempo and key'}</i></div>` : ''}
+      ${d?.vibe ? `<div class="vibe"><small>Vibe</small><b>${esc(d.vibe)}</b><i>${mine.vibe ? 'Your pick' : shd.vibe ? 'Hand-picked' : 'Waltz\'s guess from the tempo and key'}</i></div>` : ''}
       <div class="about"><h3>You &amp; this song</h3><p>${plays ? `You've played it ${plays} time${plays === 1 ? '' : 's'}` : 'Your first time playing it'}${first ? `, first on ${new Date(first).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}.</p>
-      ${factsPart}${trends.length || myTrends.length ? `<h3>On the internet</h3><ul>${li(myTrends, true)}${li(trends)}</ul>` : ''}${w ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>` : ''}</div>`;
+      ${factsPart}${trends.length || myTrends.length || shTrends.length ? `<h3>On the internet</h3><ul>${li(myTrends, true)}${li(shTrends)}${li(trends)}</ul>` : ''}${w ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a>` : ''}</div>`;
     const e = sh.querySelector('[data-edit]'); if (e) e.onclick = () => editAbout(t, d, draw);
     return true;
   };
@@ -2123,7 +2128,7 @@ function editAbout(t, d, draw) {
   f.onsubmit = async ev => {
     ev.preventDefault();
     const L = n => f[n].value.split('\n').map(x => x.trim()).filter(Boolean);
-    const body = { bpm: +f.bpm.value || 0, key: f.key.value, vibe: f.vibe.value.trim(), facts: L('facts'), trends: L('trends'),
+    const body = { title: t.title || '', artist: t.artist || '', bpm: +f.bpm.value || 0, key: f.key.value, vibe: f.vibe.value.trim(), facts: L('facts'), trends: L('trends'),
       hide: [...f.querySelectorAll('.ahide input')].filter(c => !c.checked).map(c => wikiLines[+c.dataset.i]) };
     const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Saving…';
     try {
@@ -2132,6 +2137,28 @@ function editAbout(t, d, draw) {
       const dd = await fetchAbout(t, true); sfx('success'); toast('Saved'); back(dd);
       if (queue[qi]?.id === t.id) feelChip();
     } catch (e) { btn.disabled = false; btn.textContent = 'Save'; if (e.message !== 'login') { sfx('error'); toast("Couldn't reach your PC"); } }
+  };
+}
+
+/* Your fun facts for everyone: the PC writes them (and the ones already shared) as facts.json;
+   pasted into facts.json on GitHub, every Waltz gets them with its next update. */
+async function shareFactsSheet() {
+  if (!canStream()) return toast('This needs your PC');
+  openSheet('<div class="wrload"><div class="spin"></div></div>');
+  let d; try { d = await (await api('/api/facts/export')).json(); } catch (e) { closeSheet(); if (e.message !== 'login') toast("Couldn't reach your PC"); return; }
+  const url = d.repo ? `https://github.com/${d.repo}/edit/main/facts.json` : '';
+  $('#sheet').innerHTML = `<div class="hdr"><div class="meta"><div class="t">Share your fun facts</div><div class="a"><span>${d.yours} song${d.yours === 1 ? '' : 's'} you edited · ${d.songs} in all</span></div></div></div>
+    <div class="about">${d.yours ? `<p>Everyone using your Waltz gets these with their next update. Their own edits stay on top.</p>
+      <ol class="steps"><li>Tap <b>Copy</b>.</li><li>Open <b>facts.json on GitHub</b> (signed in as the owner).</li><li>Select everything there, paste over it, then <b>Commit changes</b>.</li></ol>
+      <p class="muted" style="font-size:12.5px">Heads-up: anything in facts.json is public on GitHub, so leave out personal notes.</p>
+      <div class="abtns" style="justify-content:flex-start"><button class="pri" data-copy>Copy</button>${url ? `<a class="ghost lbtn" href="${esc(url)}" target="_blank" rel="noopener">facts.json on GitHub ↗</a>` : ''}</div>
+      <textarea class="factsout" readonly rows="8">${esc(d.text)}</textarea>`
+      : `<p>You haven't added anything yet. Open a song's <b>ⓘ About this song</b>, tap <b>Edit</b>, add facts, trends or a vibe, then come back here.</p>`}</div>`;
+  const c = $('#sheet').querySelector('[data-copy]');
+  if (c) c.onclick = async () => {
+    try { await navigator.clipboard.writeText(d.text); }
+    catch { const ta = $('#sheet').querySelector('.factsout'); ta.focus(); ta.select(); document.execCommand('copy'); }
+    sfx('success'); toast('Copied. Now paste it on GitHub');
   };
 }
 
