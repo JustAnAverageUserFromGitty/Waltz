@@ -141,6 +141,13 @@ of github.com/MutopiaProject/MutopiaProject).
 - **In a browser:** open http://127.0.0.1:8765 on the PC (or your Waltz address anywhere else).
 - Both are the same Waltz as on the phone: search, library, settings, the version badge, Discord.
 
+## On a Mac
+
+Double-click `start.command` (the first time: right-click > Open). It sets everything up and keeps Waltz running
+while its window is open, updates itself like on Windows, and keeps the Mac awake meanwhile. A MacBook should
+stay plugged in, with the lid open (or an external screen attached). For Discord, keep the Discord app open on the
+Mac. For the app: open Waltz in Safari, then File > Add to Dock.
+
 ## Discord
 
 While Discord is open on the PC, your Discord profile shows what you play on Waltz ("Listening to…", with the
