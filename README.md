@@ -9,6 +9,8 @@ Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and
 **Windows:** download **[Install Waltz.bat](https://github.com/JustAnAverageUserFromGitty/Waltz/releases/latest/download/Install-Waltz.bat)** and double-click it. That's the whole install:
 one window downloads Waltz into `C:\Users\<you>\Tunes` and sets up everything it needs (Python, yt-dlp,
 Tailscale, a password, running in the background). No zip to unpack, nothing else to download.
+(If that link doesn't work yet: open **`Install Waltz.bat`** in the file list at the top of this page and
+click the **download** button, "Download raw file", on the right.)
 
 - Windows may say **"Windows protected your PC"** because the file isn't from a big company:
   click **More info → Run anyway**. (You can open the file in Notepad first and read every line.)
