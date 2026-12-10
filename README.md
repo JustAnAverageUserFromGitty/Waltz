@@ -4,10 +4,45 @@ Your **iPhone** just runs the app: it says what song it wants, then saves and pl
 Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and sends the song back.
 **Tailscale Funnel** connects them, so it works on Wi-Fi or mobile data, anywhere.
 
+## Download (free, open source)
+
+**Windows:** download **[Install Waltz.bat](https://github.com/JustAnAverageUserFromGitty/Waltz/releases/latest/download/Install-Waltz.bat)** and double-click it. That's the whole install:
+one window downloads Waltz into `C:\Users\<you>\Tunes` and sets up everything it needs (Python, yt-dlp,
+Tailscale, a password, running in the background). No zip to unpack, nothing else to download.
+
+- Windows may say **"Windows protected your PC"** because the file isn't from a big company:
+  click **More info → Run anyway**. (You can open the file in Notepad first and read every line.)
+- If Windows asks **"Do you want to allow this app to make changes?"**, click **Yes**.
+- Two things only you can do, the first time, because they're your own accounts: **sign in to
+  Tailscale** (a link opens, use Google, Microsoft or Apple) and **turn on Funnel** (click **Enable** if a
+  second link appears). Tailscale is free and gives *your* PC its own private web address.
+- At the end the window shows your **address** and **password**. Open the address on your iPhone.
+
+**Mac:** open Terminal and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/JustAnAverageUserFromGitty/Waltz/main/install.sh | bash
+```
+
+Already have the folder (from GitHub's **Code → Download ZIP**)? Double-click `start.bat` in it instead.
+
+### Open source, nothing hidden
+- Licensed **MIT** (see `LICENSE`): use it, read it, change it, share it.
+- Everything Waltz runs is plain text in its folder: `server.py` (the PC side), `static/index.html` (the
+  app), and the `.bat`/`.ps1` scripts. No accounts, no ads, no tracking, no analytics.
+- Your music, library, password and settings stay on **your** PC, in `Tunes\data`. Nothing is sent to
+  the people who made Waltz. The only places Waltz talks to: YouTube and YouTube Music (songs, search,
+  covers), Wikipedia (fun facts), LRCLIB (lyrics), Mutopia (classical sheet music), Shazam (only when you use
+  "What's this song?": a few seconds of what the mic hears), GitHub (updates, shared fun facts), PyPI
+  (Python packages, when it updates), Tailscale (your address), and Discord on your own PC if you turn it on.
+- **Updates** come from this GitHub repository by themselves, so everyone gets new versions and the shared
+  fun facts (`facts.json`). Want to stay on your own copy? Delete `service\update_from.txt`.
+- Be fair: Waltz downloads from YouTube for your own listening. That's against YouTube's terms, so keep
+  it personal: don't sell it, don't host it for strangers, and don't share the song files.
+
 ## Set up the PC (one time)
-1. Unzip this folder somewhere permanent, e.g. `Documents\Waltz`.
-2. Double-click **`start.bat`** and wait. It installs everything by itself (Python, Tailscale, yt-dlp).
-   If Windows asks "Do you want to allow this app…", click **Yes**.
+1. Use the installer above. (Or unzip the folder somewhere permanent, outside OneDrive, and double-click **`start.bat`**.)
+2. It installs everything by itself (Python, Tailscale, yt-dlp). If Windows asks "Do you want to allow this app…", click **Yes**.
 3. Only two things need you, and only the first time:
    - **Sign in to Tailscale:** Ctrl+click the link it shows and sign in with Google, Microsoft or Apple.
    - **Enable Funnel:** if another link appears, Ctrl+click it and click **Enable**.
