@@ -45,6 +45,7 @@ LYRICS = DATA / "lyrics"
 LIB = DATA / "library.json"
 CONFIG = DATA / "config.json"
 PORT = int(os.environ.get("PORT", 8765))
+HOST = os.environ.get("WALTZ_HOST", "127.0.0.1")   # Docker: 0.0.0.0 (the container's own network)
 CACHE_GB = float(os.environ.get("CACHE_GB", 0.3))   # songs kept on the PC: 300 MB at most (about 100 songs)
 KEEP_DAYS = float(os.environ.get("WALTZ_KEEP_DAYS", 14))   # pictures, lyrics, beats and sheet music unused this long go
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -105,7 +106,7 @@ def set_password():
     return cfg
 
 
-PW_TXT = BASE / "PASSWORD.txt"  # so you can always look it up
+PW_TXT = Path(os.environ.get("WALTZ_PASSWORD_FILE") or BASE / "PASSWORD.txt")  # so you can always look it up
 
 
 def make_password():
@@ -4430,10 +4431,20 @@ def keep_awake():
 
 
 if __name__ == "__main__":
+    want = os.environ.get("WALTZ_PASSWORD", "").strip()
     if "--set-password" in sys.argv:
         CFG = set_password()
+    elif want and (not CFG.get("hash") or hash_pw(want, CFG["salt"]) != CFG["hash"]):
+        # Docker: the password from docker-compose.yml (changing it logs out every device)
+        salt = secrets.token_hex(16)
+        CFG = {**CFG, "salt": salt, "hash": hash_pw(want, salt), "secret": secrets.token_hex(32)}
+        CONFIG.write_text(json.dumps(CFG), "utf-8")
+        PW_TXT.unlink(missing_ok=True)
+        print("  Password set from WALTZ_PASSWORD.", flush=True)
     elif not CFG.get("hash"):
         CFG = make_password()
+        if os.environ.get("WALTZ_SHOW_NEW_PASSWORD") == "1":   # Docker: once, in the container's log
+            print("  " + PW_TXT.read_text("utf-8").splitlines()[0].strip() + f"   (also in {PW_TXT})", flush=True)
     if "--init" in sys.argv:   # first-time setup only: make the password, then stop
         sys.exit(0)
     # Show the password in the window when run by hand, but never write it into the log.
@@ -4467,6 +4478,6 @@ if __name__ == "__main__":
         print("  Ctrl+C to stop.\n")
     try:
         from waitress import serve
-        serve(app, host="127.0.0.1", port=PORT, threads=32, channel_timeout=300)
+        serve(app, host=HOST, port=PORT, threads=32, channel_timeout=300)
     except ImportError:
-        app.run(host="127.0.0.1", port=PORT, threaded=True)
+        app.run(host=HOST, port=PORT, threaded=True)

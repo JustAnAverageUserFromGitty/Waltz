@@ -1,0 +1,20 @@
+# Waltz with Docker:  docker compose up -d
+# Then open http://<this machine>:8765 . The password is in the log the first time:
+#   docker compose logs waltz | grep password
+services:
+  waltz:
+    image: ghcr.io/justanaverageuserfromgitty/waltz:latest
+    # build: .            # or build it yourself from this folder
+    container_name: waltz
+    ports:
+      - "8765:8765"
+    volumes:
+      - waltz-data:/app/data          # your library, playlists, saved songs, settings
+    environment:
+      - TZ=America/New_York           # your time zone (for Wrapped and the 4 AM restart)
+      # - WALTZ_PASSWORD=pick-a-good-one    # optional: your own password instead of a made-up one
+      # - CACHE_GB=2                  # optional: how much music to keep (default 0.3 GB)
+    restart: unless-stopped
+
+volumes:
+  waltz-data:

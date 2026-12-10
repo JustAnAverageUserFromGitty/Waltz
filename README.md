@@ -28,6 +28,26 @@ curl -fsSL https://raw.githubusercontent.com/JustAnAverageUserFromGitty/Waltz/ma
 
 Already have the folder (from GitHub's **Code → Download ZIP**)? Double-click `start.bat` in it instead.
 
+**Docker (Linux server, NAS, Raspberry Pi 64-bit…):** save
+[docker-compose.yml](docker-compose.yml) and run:
+
+```bash
+docker compose up -d
+docker compose logs waltz | grep -i password
+```
+
+Then open `http://<that machine>:8765`. Everything Waltz keeps is in the `waltz-data` volume.
+- The image is `ghcr.io/justanaverageuserfromgitty/waltz:latest`, built from this repository on every change
+  (or build it yourself: `docker build -t waltz .`). Update with `docker compose pull && docker compose up -d`.
+- Settings (environment): `WALTZ_PASSWORD` (your own password; otherwise one is made up and printed once),
+  `TZ` (your time zone), `CACHE_GB` (how much music to keep, default 0.3), `PORT` (default 8765).
+- **iPhone:** to install the app to the Home Screen and listen away from home, the phone needs an **https**
+  address. Easiest: Tailscale on that machine and `tailscale funnel --bg 8765`. Any reverse proxy with
+  HTTPS (Caddy, Nginx Proxy Manager, Traefik) works too.
+- yt-dlp updates itself each time the container starts (and Waltz restarts every night at 4).
+  The PO token helper sets itself up inside the container on first start (about a minute).
+- Not in Docker: Discord status, turning the PC's screen off, and shutting the PC down from the phone.
+
 ### Open source, nothing hidden
 - Licensed **MIT** (see `LICENSE`): use it, read it, change it, share it.
 - Everything Waltz runs is plain text in its folder: `server.py` (the PC side), `static/index.html` (the
