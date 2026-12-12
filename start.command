@@ -6,6 +6,8 @@ source .venv/bin/activate
 command -v deno >/dev/null || echo "Tip: run 'brew install deno' if YouTube downloads fail."
 command -v tailscale >/dev/null && { tailscale funnel --bg 8765; tailscale funnel status; }
 [ -f PASSWORD.txt ] && echo "  $(head -1 PASSWORD.txt)  (also in PASSWORD.txt)"
+# The first time: once Waltz is up, open the page with a QR code to scan with the iPhone
+[ -f data/.phone_page_shown ] || { (sleep 15; open "http://127.0.0.1:8765/setup" 2>/dev/null || xdg-open "http://127.0.0.1:8765/setup" 2>/dev/null; mkdir -p data; touch data/.phone_page_shown) & }
 export TUNES_SERVICE=1     # updates itself from GitHub, like on Windows (this loop starts it again)
 # Waltz quits to restart into a new version (and every night at 4 to update yt-dlp): start it again.
 while true; do

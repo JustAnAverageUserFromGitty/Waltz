@@ -6,6 +6,27 @@ Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and
 
 ![How Waltz works: your iPhone asks your PC for a song through Tailscale Funnel; the PC gets it from YouTube Music and sends it back](docs/how-it-works.svg)
 
+## Start here: never heard of Waltz? This is for you
+
+**You need:** a Windows PC that stays on (or a Mac), and an iPhone. It's free. It takes about 10 minutes, and most of
+that is waiting.
+
+[![Download Waltz for Windows](docs/download-windows.svg)](https://github.com/JustAnAverageUserFromGitty/Waltz/releases/latest/download/Install-Waltz.bat)
+
+1. **On your PC:** click the button above, then open the file you downloaded (**Install-Waltz.bat**).
+   - Blue box saying *"Windows protected your PC"*? Click **More info**, then **Run anyway**.
+   - Asked *"Do you want to allow this app to make changes?"* Click **Yes**.
+2. **Wait** while a black window sets everything up. Twice it needs you:
+   - **Sign in to Tailscale** (free): hold **Ctrl** and click the link it shows, then sign in with Google, Microsoft
+     or Apple. Tailscale is what lets your iPhone reach your PC from anywhere.
+   - If a second link appears, Ctrl+click it and click **Enable**.
+3. **On your iPhone:** when it's done, your PC shows a **QR code**. Open the iPhone's **Camera**, point it at the
+   code and tap the link. Log in with the **password** the black window shows. Then tap **Share → Add to Home
+   Screen**. That's it: open Waltz from its new icon.
+
+Lost the QR code? Open **Waltz Control** (on your desktop) and type **P**. On a Mac, see **Mac** just below: it opens the QR code too.
+More detail, with pictures, is right below.
+
 ## Download (free, open source)
 
 **Windows:** download **[Install Waltz.bat](https://github.com/JustAnAverageUserFromGitty/Waltz/releases/latest/download/Install-Waltz.bat)** and double-click it. That's the whole install:
@@ -94,7 +115,8 @@ Then open `http://<that machine>:8765`. Everything Waltz keeps is in the `waltz-
 
 ![Put it on your iPhone in 3 steps: open your address in Safari, log in with your password, then Share and Add to Home Screen](docs/install-iphone.svg)
 
-1. Open that **https://** address in **Safari**. Wi-Fi or mobile data both work.
+1. Scan the **QR code** your PC shows with the iPhone's Camera (or open Waltz Control and type **P** to see it),
+   or type that **https://** address into **Safari**. Wi-Fi or mobile data both work.
 2. Enter your password (it's in `PASSWORD.txt` on the PC).
 3. Tap **Share → Add to Home Screen → Add**, then always open Waltz from that icon.
 

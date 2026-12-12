@@ -42,6 +42,7 @@ echo     4   Open the Waltz folder
 echo     5   Listen on this PC ^(opens the Waltz player^)
 echo     6   Turn off the screen ^(Waltz keeps playing^)
 echo     7   Put the Waltz app on the desktop and Start menu
+echo     P   Put Waltz on a phone ^(shows a QR code to scan^)
 echo     U   Update now ^(get the newest Waltz from GitHub^)
 set "INOD="
 echo "%~dp0" | findstr /i "\OneDrive" >nul && set "INOD=1"
@@ -62,6 +63,7 @@ if "%PICK%"=="6" goto screenoff
 if "%PICK%"=="7" goto makeapp
 if /i "%PICK%"=="Q" exit /b
 if /i "%PICK%"=="U" goto update
+if /i "%PICK%"=="P" (start "" "http://127.0.0.1:8765/setup" & goto menu)
 if /i "%PICK%"=="M" if defined INOD goto move
 goto menu
 

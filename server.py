@@ -4812,6 +4812,76 @@ def version():
     return jsonify(v=app_version()["v"], name=name, notes=notes, build=sha, updated=when, running=RUNNING_VERSION)
 
 
+# ======================= putting Waltz on a phone =======================
+# A page on the PC with a QR code of Waltz's address: point the iPhone's camera at it and tap, instead
+# of typing a long address. The installer opens it at the end (and Waltz Control, option P). It only
+# ever shows this PC's own address, looked up from Tailscale here, never the password, so it shows
+# nothing to anyone that they wouldn't need to have found Waltz in the first place.
+_addr = {"at": 0.0, "url": ""}
+
+
+def public_address():
+    """Waltz's https address from Tailscale Funnel ("" if there's none), asked at most once a minute."""
+    if time.time() - _addr["at"] < 60:
+        return _addr["url"]
+    import shutil
+    import subprocess
+    exe = shutil.which("tailscale") or next((p for p in (r"C:\Program Files\Tailscale\tailscale.exe",
+                                                          "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+                                             if os.path.exists(p)), None)
+    url = ""
+    if exe:
+        try:
+            out = subprocess.run([exe, "funnel", "status"], capture_output=True, text=True, timeout=8,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            m = re.search(r"^(https://[^\s/]+)", out or "", re.M)
+            url = m.group(1) + "/" if m else ""
+        except Exception:
+            pass
+    _addr.update(at=time.time(), url=url)
+    return url
+
+
+SETUP_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Put Waltz on your iPhone</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 30% 15%,#2a1f1a,#14110f 70%);color:#f3ead8;font:16px/1.5 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+main{max-width:880px;padding:36px 28px;display:grid;grid-template-columns:auto 1fr;gap:40px;align-items:center}
+h1{font:italic 400 38px Georgia,"Times New Roman",serif;margin:0 0 6px}.sub{color:#a89a86;margin:0 0 22px}
+.qr{background:#fff;border-radius:22px;padding:16px;box-shadow:0 18px 50px #0008;line-height:0}.qr svg{width:300px;height:300px}
+ol{margin:0;padding:0;list-style:none;counter-reset:s}li{counter-increment:s;position:relative;padding:0 0 18px 50px}
+li:before{content:counter(s);position:absolute;left:0;top:-2px;width:34px;height:34px;border-radius:50%;background:#c9a45c;color:#1f1b16;font-weight:800;display:grid;place-items:center}
+b{color:#e3c88d}.addr{margin-top:6px;font:15px Consolas,monospace;color:#e3c88d;word-break:break-all}
+.none{max-width:560px;text-align:center}@media(max-width:760px){main{grid-template-columns:1fr;justify-items:center}}
+</style></head><body>%BODY%</body></html>"""
+
+
+@app.get("/setup")
+def phone_setup():
+    from html import escape
+    url = public_address()
+    if not url:
+        body = ('<main class="none" style="display:block"><h1>Almost there</h1><p class="sub">Waltz is running, but it has no '
+                'address your phone can reach yet. Run <b>start.bat</b> in the Waltz folder again and sign in to '
+                '<b>Tailscale</b> when it asks (and click <b>Enable</b> if a second link appears). Then open this page again.</p></main>')
+    else:
+        try:
+            import segno
+            qr = '<div class="qr">' + segno.make(url, error="m").svg_inline(scale=10, border=2, dark="#14110f") + "</div>"
+        except Exception:                      # (the QR code maker isn't installed yet: the address alone)
+            qr = ""
+        body = (f'<main>{qr}<div><h1>Put Waltz on your iPhone</h1><p class="sub">About a minute. You only do this once.</p><ol>'
+                "<li>Open the iPhone's <b>Camera</b> and point it at the code. Tap the link that pops up.</li>"
+                "<li>Log in with your <b>password</b>. It's in the setup window, in <b>Waltz Control</b>, and in "
+                "<b>PASSWORD.txt</b> in the Waltz folder.</li>"
+                "<li>Tap <b>Share</b> (the square with the arrow), then <b>Add to Home Screen</b>, then <b>Add</b>. "
+                "From now on, open Waltz from its icon.</li></ol>"
+                f'<p class="sub" style="margin:4px 0 0">No camera? Type this into Safari:</p><div class="addr">{escape(url)}</div></div></main>')
+    r = make_response(SETUP_PAGE.replace("%BODY%", body))
+    r.headers["Content-Type"] = "text/html; charset=utf-8"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
 @app.get("/<path:name>")
 def static_files(name):
     resp = send_from_directory(STATIC, name, max_age=0 if name == "sw.js" else 3600)

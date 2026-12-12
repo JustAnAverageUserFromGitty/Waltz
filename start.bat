@@ -85,5 +85,10 @@ echo.
 echo  On your desktop and in the Start menu:
 echo    "Waltz"          - listen on this PC
 echo    "Waltz Control"  - check on it, restart it, see your password
+echo.
+echo  NOW YOUR IPHONE: a page with a QR code opens. Point the iPhone's
+echo  Camera at it and tap the link. Log in with the password above.
+echo  ^(To see it again later: Waltz Control, option P.^)
 echo ============================================================
+start "" "http://127.0.0.1:8765/setup"
 pause
