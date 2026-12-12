@@ -434,6 +434,23 @@ body.sway #main{animation:sway 1.3s ease-in-out 3}
 :is(.row,.card,.tile,.pickme,.wrapbtn,#sheet .opt,.set .item):active{transform:scale(.965);transition-duration:.1s}
 .iconbtn:active{transform:scale(.84);transition-duration:.08s}
 #plrows.edit .row,#plrows.edit .row:active{transform:none;transition:transform .15s}
+/* artist pages and albums */
+.arthead{text-align:center;margin:4px 0 8px}
+.artpic{width:180px;height:180px;border-radius:50%;margin:6px auto 14px;background:var(--card2) center/cover;box-shadow:0 14px 40px #000a}
+.albhead .cov{width:200px;height:200px;margin:8px auto 14px}
+.artabout{color:var(--sub);line-height:1.5;font-size:14px;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.artabout.open{-webkit-line-clamp:unset;display:block}
+.card.round .cov{border-radius:50%}
+.card .yr{font-weight:400}
+#remoteSlot:empty{display:none}
+.remote{display:flex;align-items:center;gap:10px;margin:0 0 16px;padding:10px 12px;border-radius:14px;background:var(--card2);border:1px solid var(--line)}
+.remote .cov{width:44px;height:44px;border-radius:6px;background:var(--card2) center/cover;flex:none}
+.remote .meta{flex:1;min-width:0}.remote .t{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.remote .a{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.remote .a b{color:var(--accent);font-weight:600}
+.remote .iconbtn{width:36px;height:36px;color:var(--ink)}
+.remote .iconbtn svg{width:22px;height:22px}
+.remote .bar{height:3px;border-radius:2px;background:var(--line);margin-top:6px;overflow:hidden}.remote .bar i{display:block;height:100%;background:var(--accent)}
 @media (prefers-reduced-motion:reduce){#main.enter>*,#sheet.open>*,#mini.show,#fArt.bump{animation:none}#full,#sheet{transition-duration:.2s}}
 </style>
 </head>
@@ -850,6 +867,120 @@ function newPlaylist(thenAdd) {
   if (thenAdd) { markAdded(thenAdd); autoSave(thenAdd); }
   save(); render(); toast(thenAdd ? `Added to ${name}` : `Created ${name}`);
 }
+/* ---- importing a playlist: from a YouTube / YouTube Music link, or from Spotify and other apps
+   (a CSV file, e.g. made with a free tool like Exportify, or a pasted list of songs) ---- */
+function playlistMenu() {
+  const head = '<div class="hdr"><b>New playlist</b></div>';
+  if (!canStream()) return newPlaylist();
+  sheetOpts(head, [
+    ['＋', 'Make an empty playlist', () => newPlaylist()],
+    ['▶', 'Import from YouTube or YouTube Music', () => setTimeout(importYouTube, 280)],
+    ['♫', 'Import from Spotify or another app', () => setTimeout(importOther, 280)],
+  ]);
+}
+function addImported(name, tracks) {
+  const now = Date.now(), pl = { id: uid(), name: (name || 'Imported playlist').slice(0, 100), tracks: tracks.map(slim) };
+  lib.added = { ...(lib.added || {}) }; pl.tracks.forEach(t => { if (!lib.added[t.id]) lib.added[t.id] = now; });
+  lib.playlists.unshift(pl); save(); sfx('success'); return pl;
+}
+function importYouTube() {
+  openSheet(`<div class="hdr"><div class="meta"><div class="t">Import from YouTube</div><div class="a"><span>Paste a link to a public or unlisted playlist from YouTube or YouTube Music</span></div></div></div>
+    <form class="aform" data-ytimp><input name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://music.youtube.com/playlist?list=…" required>
+    <div class="abtns"><button type="button" class="ghost" data-cancel>Cancel</button><button type="submit" class="pri">Import</button></div><div class="muted" data-msg style="font-size:13px"></div></form>`);
+  const f = $('#sheet [data-ytimp]');
+  f.querySelector('[data-cancel]').onclick = closeSheet;
+  f.onsubmit = async e => {
+    e.preventDefault(); const msg = f.querySelector('[data-msg]'), btn = f.querySelector('.pri');
+    btn.disabled = true; msg.textContent = 'Opening the playlist…';
+    try {
+      const r = await api('/api/import/youtube', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: f.url.value }) });
+      const d = await r.json();
+      if (!r.ok) { btn.disabled = false; sfx('error'); msg.textContent = d.error || "Couldn't import that"; return; }
+      if (!d.tracks.length) { btn.disabled = false; msg.textContent = 'That playlist has no songs Waltz can play'; return; }
+      const pl = addImported(d.name, d.tracks); closeSheet(); toast(`Imported ${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'}`); go({ name: 'playlist', id: pl.id });
+    } catch (err) { btn.disabled = false; if (err.message !== 'login') msg.textContent = "Can't reach your PC"; }
+  };
+}
+// A CSV line split into fields ("quoted, with commas" and "" inside quotes handled)
+function csvRows(text) {
+  const out = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',' || c === '\t') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); out.push(row); row = []; cur = ''; }
+    else cur += c;
+  }
+  if (cur || row.length) { row.push(cur); out.push(row); }
+  return out.filter(r => r.some(x => x.trim()));
+}
+// Songs from a file or a pasted list: [{ title, artist, duration }]
+function songsFromText(text) {
+  text = text.replace(/^\uFEFF/, '');
+  const rows = csvRows(text), head = (rows[0] || []).map(h => h.trim().toLowerCase());
+  const col = re => head.findIndex(h => re.test(h));
+  const ti = col(/^(track name|track|title|song|song name|name)$/), ai = col(/^(artist name\(s\)|artist names?|artists?|artist\(s\))$/);
+  const di = col(/^duration \(ms\)$/), ds = col(/^(duration|length|time)$/);
+  if (ti > -1) return rows.slice(1).map(r => {
+    let dur = 0;
+    if (di > -1) dur = (+r[di] || 0) / 1000;
+    else if (ds > -1) { const p = (r[ds] || '').split(':').map(Number); dur = p.length > 1 ? p.reduce((a, b) => a * 60 + b, 0) : +p[0] || 0; }
+    return { title: (r[ti] || '').trim(), artist: ai > -1 ? (r[ai] || '').replace(/;/g, ',').trim() : '', duration: dur };
+  }).filter(x => x.title);
+  // no header: one song per line, "Artist - Song" (or just the song's name)
+  return text.split(/\r?\n/).map(l => l.trim().replace(/^\d+[.)]\s+/, '')).filter(Boolean).map(l => {
+    const m = l.split(/\s+[-–—]\s+/);
+    return m.length >= 2 ? { artist: m[0].trim(), title: m.slice(1).join(' - ').trim(), duration: 0 } : { title: l, artist: '', duration: 0 };
+  });
+}
+function importOther() {
+  openSheet(`<div class="hdr"><div class="meta"><div class="t">Import from Spotify or another app</div><div class="a"><span>Waltz finds each song on YouTube Music</span></div></div></div>
+    <form class="aform" data-otherimp>
+      <div class="muted" style="font-size:13px;line-height:1.45">Spotify can't hand over a playlist by itself: save it as a CSV file with a free tool like Exportify, then pick the file here. Or paste a list of songs, one per line, like <i>Artist - Song</i>.</div>
+      <label>Playlist name<input name="name" maxlength="100" placeholder="My imported playlist"></label>
+      <label>CSV or text file<input name="file" type="file" accept=".csv,.txt,text/csv,text/plain"></label>
+      <label>…or paste songs<textarea name="list" rows="5" placeholder="Daft Punk - Get Lucky&#10;Calvin Harris - Feels"></textarea></label>
+      <div class="abtns"><button type="button" class="ghost" data-cancel>Cancel</button><button type="submit" class="pri">Import</button></div>
+      <div class="muted" data-msg style="font-size:13px"></div><div data-miss></div>
+    </form>`);
+  const f = $('#sheet [data-otherimp]');
+  f.querySelector('[data-cancel]').onclick = closeSheet;
+  f.onsubmit = async e => {
+    e.preventDefault(); const msg = f.querySelector('[data-msg]'), btn = f.querySelector('.pri');
+    const file = f.file.files[0];
+    let name = f.name.value.trim();
+    if (file && file.size > 3e6) return msg.textContent = 'That file is too big';
+    const text = file ? await file.text() : f.list.value;
+    const songs = songsFromText(text).slice(0, 1000);
+    if (!songs.length) { sfx('error'); return msg.textContent = 'No songs found in that. Is it a CSV with a "Track Name" column, or one song per line?'; }
+    if (!name) name = file ? file.name.replace(/\.(csv|txt)$/i, '').replace(/[_-]+/g, ' ').trim() : 'Imported playlist';
+    btn.disabled = true; f.querySelector('[data-cancel]').disabled = true;
+    const found = [], missed = [];
+    try {
+      for (let i = 0; i < songs.length; i += 25) {
+        msg.textContent = `Finding songs… ${i} of ${songs.length}`;
+        const part = songs.slice(i, i + 25);
+        const r = await api('/api/import/match', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: part }) });
+        if (!r.ok) throw new Error('pc');
+        const d = await r.json();
+        part.forEach((x, k) => d.tracks[k] ? found.push(d.tracks[k]) : missed.push(x));
+      }
+    } catch (err) {
+      btn.disabled = false; f.querySelector('[data-cancel]').disabled = false;
+      if (err.message !== 'login') msg.textContent = `Can't reach your PC${found.length ? ` (found ${found.length} songs so far, nothing saved)` : ''}`;
+      return;
+    }
+    const seen = new Set(), uniq = found.filter(t => !seen.has(t.id) && seen.add(t.id));
+    if (!uniq.length) { btn.disabled = false; f.querySelector('[data-cancel]').disabled = false; sfx('error'); return msg.textContent = "Couldn't find any of these songs on YouTube Music"; }
+    const pl = addImported(name, uniq);
+    if (!missed.length) { closeSheet(); toast(`Imported all ${uniq.length} songs`); return go({ name: 'playlist', id: pl.id }); }
+    msg.textContent = `Imported ${uniq.length} of ${songs.length} songs into “${pl.name}”. Not found:`;
+    f.querySelector('[data-miss]').innerHTML = `<ul style="margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--sub)">${missed.slice(0, 50).map(x => `<li>${esc(x.artist ? x.artist + ' - ' + x.title : x.title)}</li>`).join('')}${missed.length > 50 ? `<li>and ${missed.length - 50} more</li>` : ''}</ul>`;
+    btn.textContent = 'Open playlist'; btn.disabled = false; f.onsubmit = ev => { ev.preventDefault(); closeSheet(); go({ name: 'playlist', id: pl.id }); };
+    render();
+  };
+}
 const keepIds = () => new Set([...lib.liked, ...lib.playlists.flatMap(p => p.tracks)].map(t => t.id));
 async function autoCleanup() {
   if (localStorage.getItem('cleanup') !== '1') return;
@@ -904,6 +1035,34 @@ function plRows(pl) {
   }
   return rows(list, 'pl') || `<div class="empty">${pl.id === 'downloads' ? 'No downloads yet. Songs you play, like or add to a playlist show up here.' : 'No songs yet. Find some in Search and tap ⋯ → Add to playlist.'}</div>`;
 }
+/* ---- artist pages and albums (from YouTube Music, through the PC) ---- */
+const artistData = new Map(), albumData = new Map();
+let viewStack = [];                       // where ‹ goes back to from an artist or album
+function openPage(v) { viewStack = [...viewStack, view].slice(-20); go(v); }
+const artistKey = v => v.id || 'n:' + (v.artist || '').toLowerCase();
+async function loadArtist(v) {
+  const k = artistKey(v); if (artistData.has(k)) return;
+  artistData.set(k, { loading: true });
+  try {
+    const r = await api(`/api/artist?${v.id ? 'id=' + encodeURIComponent(v.id) : 'name=' + encodeURIComponent(v.artist)}`);
+    const d = await r.json(); artistData.set(k, r.ok ? d : { error: d.error || 'x' });
+    if (r.ok) artistData.set(d.id, d);
+  } catch (e) { artistData.set(k, { error: e.message === 'login' ? 'login' : 'x' }); }
+  if (view.name === 'artist' && artistKey(view) === k) render();
+}
+async function loadAlbum(id) {
+  if (albumData.has(id)) return;
+  albumData.set(id, { loading: true });
+  try { const r = await api('/api/album/' + encodeURIComponent(id)); const d = await r.json(); albumData.set(id, r.ok ? d : { error: 'x' }); }
+  catch { albumData.set(id, { error: 'x' }); }
+  if (view.name === 'album' && view.id === id) render();
+}
+const albumCards = (title, items) => items?.length ? `<h2>${esc(title)}</h2><div class="hscroll">${items.map(x =>
+  `<button class="card" data-album="${esc(x.id)}"><div class="cov" style="background-image:url('${esc(artURL({ art: x.art }))}')"></div><div>${esc(x.title)}</div><div class="muted yr">${esc([x.kind, x.year].filter(Boolean).join(' · '))}</div></button>`).join('')}</div>` : '';
+const artistCards = items => items?.length ? `<h2>Fans also like</h2><div class="hscroll">${items.map(x =>
+  `<button class="card round" data-artist-id="${esc(x.id)}" data-artist-name="${esc(x.name)}"><div class="cov" style="background-image:url('${esc(artURL({ art: x.art }))}')"></div><div>${esc(x.name)}</div></button>`).join('')}</div>` : '';
+const mainArtist = a => (a || '').split(/,| & | feat\.? | ft\.? | x /i)[0].trim();
+function goArtist(name) { name = mainArtist(name); if (!name) return; if (!canStream()) return toast("Can't reach your PC"); $('#full').classList.remove('open'); openPage({ name: 'artist', artist: name }); }
 let lastView = '';
 function render() {
   const tab = view.tab || view.name;
@@ -922,6 +1081,7 @@ function render() {
     const off = !canStream(), dl = downloadedTracks().slice(0, 20), top = topSongs();
     const playable = ts => off ? ts.filter(t => saved.has(t.id)) : ts;
     m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button id="verpill" data-update class="${verState.isNew ? 'new' : ''}">${esc(verState.label)}</button>${off ? '' : `<button class="iconbtn" data-pcmenu style="color:var(--ink)" aria-label="Your PC">${ICON.power}</button>`}<button class="iconbtn" data-settings style="color:var(--ink)">${ICON.gear}</button></div></div>
+      ${off ? '' : '<div id="remoteSlot"></div>'}
       ${off ? '' : `<button class="pickme" data-pickme>${ICON.play.replace('<svg', '<svg width="22" height="22"')}<span>Play something for me<br><small>${home?.mixes?.length ? 'From your mixes' : 'Picked by YouTube Music'} · keeps going on its own</small></span></button>`}
       ${off || (lib.log || []).length < 5 ? '' : `<button class="wrapbtn" data-wrapped><span class="wrstar">✦</span><span>Your Waltz Wrapped<br><small>Your top songs, artists and more of ${new Date().getFullYear()}</small></span></button>`}
       <div class="grid">${tiles.map(p => `<button class="tile" data-open="${p.id}">${plCover(p)}<span>${esc(p.name)}</span></button>`).join('')}</div>
@@ -931,6 +1091,7 @@ function render() {
       ${off ? '' : (home?.shelves || []).map((s, i) => cards(s.title, 'shelf' + i, s.tracks)).join('')}
       ${cards(off ? 'Ready to play offline' : 'Downloaded', 'dlh', dl)}
       ${!lib.recent.length ? '<div class="empty">Search for a song to get started 🎧</div>' : ''}`;
+    paintRemote();
   } else if (view.name === 'search') {
     m.innerHTML = `<div class="top"><h1>Search</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button class="listenbtn" id="listenBtn" aria-label="What's this song?">${ICON.listen}<span>Listen</span></button></div></div>
       <form class="searchbox" id="sform"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1f1b16" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
@@ -954,6 +1115,35 @@ function render() {
       <button class="pill" data-newpl>＋ New playlist</button><div style="height:12px"></div>
       ${[getPl('liked'), getPl('history'), getPl('downloads'), ...lib.playlists].map(libRow).join('')}
       ${smartLists().length ? `<h2>Made for you</h2>${smartLists().map(libRow).join('')}` : ''}`;
+  } else if (view.name === 'artist') {
+    const a = artistData.get(artistKey(view));
+    if (!a || a.loading) { m.innerHTML = `<button class="back" data-back>‹</button><div class="arthead"><div class="artpic"></div><h1>${esc(view.artist || '')}</h1></div><div class="spin"></div>`; loadArtist(view); }
+    else if (a.error) m.innerHTML = `<button class="back" data-back>‹</button><h1>${esc(view.artist || 'Artist')}</h1><div class="empty">${a.error === 'login' ? 'Log in again to see this' : "Couldn't load this artist. Is your PC on?"}<br><br><button class="pill" data-artretry>Try again</button></div>`;
+    else {
+      const mine = (lib.log || []).filter(([id]) => { const t = knownTracks().get(id); return t && mainArtist(t.artist).toLowerCase() === a.name.toLowerCase(); }).length;
+      listNames.art = a.name;
+      m.innerHTML = `<button class="back" data-back>‹</button>
+        <div class="arthead"><div class="artpic" style="background-image:url('${esc(artURL({ art: a.art }))}')"></div><h1 style="margin:0">${esc(a.name)}</h1>
+        <div class="muted">${[a.listeners ? esc(a.listeners) + ' monthly listeners' : '', mine ? `you've played them ${mine} time${mine === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}</div></div>
+        ${a.songs.length ? `<div class="plbar"><div class="sp"></div><button class="iconbtn" data-artshuffle>${ICON.shuffle}</button><button class="bigplay" data-artplay>${ICON.play.replace('<svg', '<svg width="26" height="26"')}</button></div>` : ''}
+        ${a.songs.length ? `<h2>Popular</h2>${rows(a.songs.slice(0, view.more ? 40 : 5), 'art')}${a.songs.length > 5 ? `<button class="pill" data-artmore style="margin:6px 0 4px">${view.more ? 'Show less' : 'Show more'}</button>` : ''}` : '<div class="empty">No songs found for this artist</div>'}
+        ${albumCards('Albums', a.albums)}${albumCards('Singles & EPs', a.singles)}
+        ${a.about ? `<h2>About</h2><p class="artabout" data-artabout>${esc(a.about)}</p>` : ''}
+        ${artistCards(a.related)}`;
+    }
+  } else if (view.name === 'album') {
+    const d = albumData.get(view.id);
+    if (!d || d.loading) { m.innerHTML = `<button class="back" data-back>‹</button><div class="spin"></div>`; loadAlbum(view.id); }
+    else if (d.error) m.innerHTML = `<button class="back" data-back>‹</button><div class="empty">Couldn't load this album. Is your PC on?</div>`;
+    else {
+      listNames.alb = d.title;
+      const mins = Math.round(d.tracks.reduce((n, t) => n + (t.duration || 0), 0) / 60);
+      m.innerHTML = `<button class="back" data-back>‹</button>
+        <div class="plhead albhead"><div class="cov" style="background-image:url('${esc(artURL({ art: d.art }))}')"></div><h1 style="margin:0">${esc(d.title)}</h1>
+        <div class="muted"><a data-albartist style="color:inherit;text-decoration:underline">${esc(d.artist)}</a>${d.year ? ' · ' + esc(d.year) : ''} · ${d.tracks.length} song${d.tracks.length === 1 ? '' : 's'}${mins ? ', ' + mins + ' min' : ''}</div></div>
+        ${d.tracks.length ? `<div class="plbar"><div class="sp"></div><button class="iconbtn" data-albshuffle>${ICON.shuffle}</button><button class="bigplay" data-albplay>${ICON.play.replace('<svg', '<svg width="26" height="26"')}</button></div>` : ''}
+        ${rows(d.tracks, 'alb')}`;
+    }
   } else if (view.name === 'playlist') {
     const pl = getPl(view.id); if (!pl) return go({ name: 'library' });
     const have = pl.tracks.filter(t => saved.has(t.id)).length;
@@ -1214,10 +1404,29 @@ $('#main').addEventListener('pointerdown', e => {   // a finger touched a song: 
 }, { passive: true });
 $('#main').addEventListener('click', e => {
   const t = e.target;
-  if (t.closest('[data-back]')) return go({ name: view.name === 'settings' ? 'home' : 'library' });
+  if (t.closest('[data-back]')) {
+    if ((view.name === 'artist' || view.name === 'album') && viewStack.length) { const v = viewStack[viewStack.length - 1]; viewStack = viewStack.slice(0, -1); return go(v); }
+    return go({ name: view.name === 'settings' ? 'home' : 'library' });
+  }
+  if (view.name === 'artist') {
+    const a = artistData.get(artistKey(view));
+    if (t.closest('[data-artretry]')) { artistData.delete(artistKey(view)); return render(); }
+    if (t.closest('[data-artmore]')) { view.more = !view.more; return render(); }
+    if (t.closest('[data-artabout]')) return t.closest('[data-artabout]').classList.toggle('open');
+    if (a?.songs?.length && t.closest('[data-artplay]')) return playList(a.songs, 0, false, a.name);
+    if (a?.songs?.length && t.closest('[data-artshuffle]')) return playList(a.songs, Math.floor(Math.random() * a.songs.length), true, a.name);
+  }
+  if (view.name === 'album') {
+    const d = albumData.get(view.id);
+    if (d?.tracks?.length && t.closest('[data-albplay]')) return playList(d.tracks, 0, false, d.title);
+    if (d?.tracks?.length && t.closest('[data-albshuffle]')) return playList(d.tracks, Math.floor(Math.random() * d.tracks.length), true, d.title);
+    if (d?.artist && t.closest('[data-albartist]')) return goArtist(d.artist);
+  }
+  const alb = t.closest('[data-album]'); if (alb) return openPage({ name: 'album', id: alb.dataset.album });
+  const ar = t.closest('[data-artist-id]'); if (ar) return openPage({ name: 'artist', id: ar.dataset.artistId, artist: ar.dataset.artistName });
   if (t.closest('[data-settings]')) return go({ name: 'settings', tab: 'home' });
   if (t.closest('[data-update]')) return doUpdate();
-  if (t.closest('[data-newpl]')) return newPlaylist();
+  if (t.closest('[data-newpl]')) return playlistMenu();
   if (t.closest('[data-dlall]')) { const all = [...lib.liked, ...lib.playlists.flatMap(p => p.tracks)].filter(x => !saved.has(x.id)); all.forEach(x => download(x)); return toast(all.length ? `Downloading ${all.length} songs` : 'Everything is downloaded'); }
   if (t.closest('[data-autosave]')) { localStorage.setItem('autosave', autoSaveOn() ? '0' : '1'); toast(autoSaveOn() ? 'Songs you play, like or add will be saved' : 'Songs will stream — tap Download to save'); return render(); }
   if (t.closest('[data-pickme]')) return pickForMe();
@@ -1258,7 +1467,7 @@ $('#main').addEventListener('click', e => {
   if (key === 'search' || key === 'searchc' || key === 'searchs' || key === 'searchp') return playList([list[i]], 0, false, 'Search');
   playList(list, i, shuffle, key === 'pl' ? getPl(view.id).name : listNames[key] || '');
 });
-document.querySelectorAll('.tab').forEach(b => b.onclick = () => go({ name: b.dataset.tab }));
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => { viewStack = []; go({ name: b.dataset.tab }); });
 addEventListener('online', () => checkPC());
 addEventListener('offline', () => setPC(false));
 
@@ -1282,6 +1491,7 @@ function trackMenu(tr, plId) {
     [liked ? '♥' : '♡', liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', () => toggleLike(tr)],
     ['＋', 'Add to playlist', () => setTimeout(() => pickPlaylist(tr), 260)],
     ['◉', 'Go to song radio', () => startRadio(tr)],
+    ...(tr.artist && canStream() ? [['♫', 'Go to artist', () => goArtist(tr.artist)]] : []),
     ['ⓘ', 'About this song', () => setTimeout(() => showAbout(tr), 260)],
     saved.has(tr.id) ? ['✕', 'Remove download', () => removeDownload(tr.id).then(() => toast('Download removed'))] : ['↓', 'Download', () => { download(tr); toast('Downloading'); }],
   ];
@@ -1396,7 +1606,7 @@ function playList(tracks, i, shuf, from) {
 }
 let ready = null, preparing = '';   // the next song, already loaded and ready to start instantly
 function setMeta(t) {
-  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album || fromName, artwork: [{ src: artSrc(t) || '/icon.png', sizes: '544x544', type: 'image/jpeg' }] });
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album || fromName, artwork: [{ src: artSrc(t) || '/icon.png', sizes: '544x544' }] });
 }
 let tapT = 0, tapId = '', tapHow = '', tapSteps = [];   // when a song was asked for, to tell the PC how long it took to start
 for (const ev of ['loadedmetadata', 'canplay']) audio.addEventListener(ev, () => {
@@ -1623,6 +1833,93 @@ function resume() {
     else { loading = false; updateNow(); }
   });
 }
+/* ---- controlling one device from another ----
+   A device playing music tells the PC what's on (every 5 s while playing). Home on your other
+   devices then shows "Playing on iPhone" with ⏮ ⏯ ⏭, and "Play here" moves the song over.
+   Commands reach the playing device with its next report. (An iPhone that's paused with Waltz in
+   the background stops reporting, so it only gets them once Waltz is open again.) */
+const devId = localStorage.devId || (localStorage.devId = uid() + uid());
+const devName = (() => {
+  const u = navigator.userAgent;
+  if (/iPhone/.test(u)) return 'iPhone';
+  if (/iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return 'iPad';
+  if (/Android/.test(u)) return /Mobile/.test(u) ? 'Android phone' : 'Android tablet';
+  if (/Macintosh/.test(u)) return 'Mac'; if (/Windows/.test(u)) return 'Windows PC'; if (/Linux|CrOS/.test(u)) return 'Linux PC';
+  return 'another device';
+})();
+let beatAt = 0, beatWas = '', remoteNow = null, remoteGot = 0;
+function remoteBeat(force) {
+  if (!canStream() || silent()) return;
+  const t = queue[qi], key = t ? t.id + (audio.paused || loading ? ':p' : '') : '', now = Date.now();
+  if (!t && !beatWas) return;                         // nothing playing, and the PC already knows
+  if (!force && key === beatWas && now - beatAt < (key.endsWith(':p') ? 20000 : 5000)) return;
+  beatAt = now; beatWas = key;
+  const d = audio.duration && isFinite(audio.duration) ? audio.duration : t?.duration || 0;
+  fetch('/api/remote/beat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dev: devId, name: devName, track: t ? slim(t) : null, duration: d, position: audio.currentTime || 0, paused: audio.paused || loading }) })
+    .then(r => r.ok ? r.json() : null).then(d => (d?.cmds || []).forEach(runRemote)).catch(() => {});
+}
+function runRemote(c) {                               // a command from another device
+  if (qi < 0) return;
+  if (c.action === 'play') { if (audio.paused) togglePlay(); }
+  else if (c.action === 'pause') { if (!audio.paused) togglePlay(); }
+  else if (c.action === 'next') next(false);
+  else if (c.action === 'prev') prev();
+  else if (c.action === 'seek' && isFinite(audio.duration)) audio.currentTime = Math.max(0, Math.min(c.value, audio.duration - 1));
+  setTimeout(() => remoteBeat(true), 500);
+}
+for (const ev of ['play', 'pause', 'loadedmetadata']) audio.addEventListener(ev, () => remoteBeat(true));
+audio.addEventListener('timeupdate', () => remoteBeat());
+async function pollRemote() {
+  if (document.hidden || !canStream() || view.name !== 'home') return;
+  try {
+    const r = await fetch('/api/remote?dev=' + devId, { credentials: 'same-origin' }); if (!r.ok) return;
+    const d = await r.json(); remoteNow = d.playing; remoteGot = Date.now();
+    (d.cmds || []).forEach(runRemote); paintRemote();
+  } catch {}
+}
+setInterval(() => { pollRemote(); remoteBeat(); }, 4000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollRemote(); remoteBeat(true); } });
+function paintRemote() {
+  const el = $('#remoteSlot'); if (!el) return;
+  const r = remoteNow;
+  if (!r || (queue[qi] && !audio.paused)) { el.innerHTML = ''; return; }   // (this device is playing: it's the one in charge)
+  const pos = r.position + (r.paused ? 0 : (Date.now() - remoteGot) / 1000), pct = r.duration ? Math.min(100, pos / r.duration * 100) : 0;
+  el.innerHTML = `<div class="remote"><div class="cov" data-rc="menu" style="background-image:url('${esc(artURL(r.track))}')"></div>
+    <div class="meta" data-rc="menu"><div class="t">${esc(r.track.title)}</div><div class="a"><b>${r.paused ? 'Paused' : 'Playing'} on ${esc(r.name)}</b> · ${esc(r.track.artist)}</div><div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div></div>
+    <button class="iconbtn" data-rc="prev" aria-label="Previous"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zm13 0L9 12l10 7z"/></svg></button>
+    <button class="iconbtn" data-rc="${r.paused ? 'play' : 'pause'}" aria-label="${r.paused ? 'Play' : 'Pause'}">${r.paused ? ICON.play : ICON.pause}</button>
+    <button class="iconbtn" data-rc="next" aria-label="Next"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM5 5l10 7-10 7z"/></svg></button></div>`;
+}
+async function sendRemote(action, value = 0) {
+  const r = remoteNow; if (!r) return;
+  try {
+    const res = await api('/api/remote/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dev: r.dev, action, value }) });
+    if (!res.ok) throw 0;
+    if (action === 'play' || action === 'pause') { r.position += r.paused ? 0 : (Date.now() - remoteGot) / 1000; remoteGot = Date.now(); r.paused = action === 'pause'; paintRemote(); }
+    toast(`Sent to ${r.name}`); setTimeout(pollRemote, 1500); setTimeout(pollRemote, 4000);
+  } catch (e) { if (e?.message !== 'login') toast("Can't reach your PC"); }
+}
+function playHere() {                                  // the song moves to this device, from where it is
+  const r = remoteNow; if (!r) return;
+  const pos = r.position + (r.paused ? 0 : (Date.now() - remoteGot) / 1000);
+  sendRemote('pause');
+  shuffle = false; fromName = 'From your ' + r.name; orig = [slim(r.track)]; queue = orig.slice(); qi = 0;
+  remoteNow = null; paintRemote();
+  resumeAt = pos > 2 ? pos : 0; load(false, true);
+}
+$('#main').addEventListener('click', e => {
+  const b = e.target.closest('[data-rc]'); if (!b || !remoteNow) return;
+  e.stopPropagation();
+  const a = b.dataset.rc, r = remoteNow;
+  if (a === 'menu') return sheetOpts(`<div class="hdr"><div class="meta"><div class="t">${esc(r.track.title)}</div><div class="a"><span>${r.paused ? 'Paused' : 'Playing'} on your ${esc(r.name)}</span></div></div></div>`, [
+    ['▶', 'Play it here instead', playHere],
+    [r.paused ? '▶' : '❚❚', r.paused ? `Play on the ${r.name}` : `Pause the ${r.name}`, () => sendRemote(r.paused ? 'play' : 'pause')],
+    ['⏭', 'Next song there', () => sendRemote('next')],
+    ['⟲', 'Back to the start', () => sendRemote('seek', 0)],
+  ]);
+  sendRemote(a);
+}, true);
 const togglePlay = () => {
   if (qi < 0) return;
   audio.paused ? resume() : (holdOff(), audio.pause());
@@ -2094,6 +2391,7 @@ $('#full').addEventListener('click', e => {
   document.addEventListener('touchend', () => { if (fired) setTimeout(() => { fired = false; }, 600); }, true);
   $('#main').addEventListener('contextmenu', e => { const el = e.target.closest('[data-list]'); if (!el || view.edit) return; e.preventDefault(); menuFor(el); });
 })();
+$('#fArtist').style.cursor = 'pointer'; $('#fArtist').onclick = () => queue[qi]?.artist && canStream() && goArtist(queue[qi].artist);
 $('#bPlay').onclick = togglePlay; $('#bNext').onclick = () => { sfx('next'); skipNext(); }; $('#bPrev').onclick = () => { sfx('prev'); prev(); };
 $('#bShuf').onclick = toggleShuffle; $('#bRep').onclick = cycleRepeat;
 

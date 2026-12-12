@@ -59,6 +59,9 @@ Then open `http://<that machine>:8765`. Everything Waltz keeps is in the `waltz-
   (Python packages, when it updates), Tailscale (your address), and Discord on your own PC if you turn it on.
 - **Updates** come from this GitHub repository by themselves, so everyone gets new versions and the shared
   fun facts (`facts.json`). Want to stay on your own copy? Delete `service\update_from.txt`.
+- Thanks: the ideas for artist pages, playlist import and controlling one device from another came from
+  looking at [Butler](https://github.com/DGuckert/Butler) (MIT), another self-hosted music app. Waltz's
+  versions are written from scratch.
 - Be fair: Waltz downloads from YouTube for your own listening. That's against YouTube's terms, so keep
   it personal: don't sell it, don't host it for strangers, and don't share the song files.
 
@@ -110,6 +113,18 @@ Then open `http://<that machine>:8765`. Everything Waltz keeps is in the `waltz-
   same artist twice in a row. **New to you** on Home has only songs you've never played. Autoplay keeps
   going from the last song you didn't skip, so one bad pick doesn't steer the rest.
 - **Song radio** and **Made for you** on Home use YouTube Music's recommendations.
+- **Artist pages:** tap the artist's name in the player, or ⋯ → **Go to artist** on any song: their picture,
+  popular songs (play or shuffle them all), albums, singles, a few lines about them, and similar artists.
+  Tap an album to see and play all of it.
+- **Import a playlist:** Library → **＋ New playlist** → *Import from YouTube or YouTube Music* (paste the
+  playlist's link; it must be public or unlisted), or *Import from Spotify or another app*: Spotify can't
+  export playlists itself, so save one as a CSV file with a free tool like Exportify and pick the file, or
+  paste a list of songs, one per line (`Artist - Song`). Waltz finds each song on YouTube Music (matching the
+  length too, so you get the right version) and lists any it couldn't find.
+- **Control one device from another:** when music plays on your iPhone, Home on your Mac (or any other
+  device) shows *Playing on iPhone* with ⏮ ⏯ ⏭. Tap the song for more: **Play it here instead** moves the
+  song over, from where it is. Commands reach the iPhone within a few seconds while it's playing; an iPhone
+  that's paused with Waltz in the background gets them once Waltz is opened again.
 - The full player shows a frame from the song's official music video behind it.
 - **⚙ on Home** shows storage, downloads everything, has optional auto-cleanup, and removes downloads.
 - **Fast starts:** a song plays as soon as the first bit arrives, never after a full download (saving to the

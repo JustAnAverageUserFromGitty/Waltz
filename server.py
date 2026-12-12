@@ -943,6 +943,218 @@ def radio_tracks(vid, limit=40):
     return [norm(t) for t in official if t["videoId"] != vid]
 
 
+# ======================= artist pages, albums, importing playlists =======================
+ARTIST_TTL = 24 * 3600
+artist_cache: dict[str, tuple[float, dict]] = {}
+BROWSE_RE = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
+
+
+def shelf(a, key, kind):
+    """An artist's albums or singles: title, year, cover, and the id to open it with."""
+    out = []
+    for x in (a.get(key) or {}).get("results") or []:
+        if x.get("browseId") and x.get("title"):
+            out.append({"id": x["browseId"], "title": x["title"], "year": str(x.get("year") or ""),
+                        "art": big_art(x.get("thumbnails")), "kind": kind})
+    return out
+
+
+def artist_page(name="", browse=""):
+    """An artist: picture, a few lines about them, top songs, albums, singles and similar artists.
+    Found by name (YouTube Music's best matching artist) unless their id is known."""
+    key = browse or "n:" + plain(name)
+    hit = artist_cache.get(key)
+    if hit and time.time() - hit[0] < ARTIST_TTL:
+        return hit[1]
+    if not browse:
+        found = [r for r in (yt.search(name, filter="artists", limit=6) or []) if r.get("browseId")]
+        same = [r for r in found if plain(r.get("artist") or "") == plain(name)]
+        if not (same or found):
+            return None
+        browse = (same or found)[0]["browseId"]
+    a = yt.get_artist(browse)
+    songs = [norm(t) for t in ((a.get("songs") or {}).get("results") or []) if t.get("videoId")]
+    more = (a.get("songs") or {}).get("browseId")
+    if more:                                   # the full "Top songs" list, not just the first 5
+        try:
+            full = [norm(t) for t in (yt.get_playlist(more, limit=40).get("tracks") or []) if t.get("videoId")]
+            seen = {t["id"] for t in songs}
+            songs += [t for t in full if t["id"] not in seen]
+        except Exception:
+            pass
+    page = {"id": browse, "name": a.get("name") or name, "about": (a.get("description") or "").strip()[:1200],
+            "art": big_art(a.get("thumbnails")), "listeners": a.get("monthlyListeners") or "",
+            "songs": songs[:40], "albums": shelf(a, "albums", "Album"), "singles": shelf(a, "singles", "Single"),
+            "related": [{"id": r["browseId"], "name": r.get("title") or "", "art": big_art(r.get("thumbnails"))}
+                        for r in ((a.get("related") or {}).get("results") or []) if r.get("browseId")][:12]}
+    if len(artist_cache) > 300:
+        artist_cache.clear()
+    artist_cache[key] = artist_cache[browse] = (time.time(), page)
+    return page
+
+
+@app.get("/api/artist")
+def artist():
+    name, browse = request.args.get("name", "").strip()[:200], request.args.get("id", "").strip()
+    if browse and not BROWSE_RE.match(browse):
+        abort(400)
+    if not name and not browse:
+        abort(400)
+    try:
+        page = artist_page(name, browse)
+    except Exception as e:
+        return jsonify(error=str(e)[:200]), 502
+    return jsonify(page) if page else (jsonify(error="not found"), 404)
+
+
+@app.get("/api/album/<browse>")
+def album(browse):
+    if not BROWSE_RE.match(browse):
+        abort(400)
+    try:
+        a = yt.get_album(browse)
+    except Exception as e:
+        return jsonify(error=str(e)[:200]), 502
+    cover = big_art(a.get("thumbnails"))
+    tracks = []
+    for t in a.get("tracks") or []:
+        if t.get("videoId"):
+            n = norm(t)
+            n["album"] = n["album"] or a.get("title") or ""
+            n["art"] = n["art"] or cover
+            tracks.append(n)
+    return jsonify(title=a.get("title") or "", artist=", ".join(x.get("name", "") for x in a.get("artists") or []),
+                   year=str(a.get("year") or ""), art=cover, tracks=tracks)
+
+
+PLAYLIST_RE = re.compile(r"(?:(?:^|[?&])list=|/browse/VL|^)((?:PL|OLAK5uy_|RDCLAK5uy_|LM|VL|FL|UU|OL)[A-Za-z0-9_-]{0,80})")
+
+
+@app.post("/api/import/youtube")
+def import_youtube():
+    """A playlist from YouTube or YouTube Music (a link to it): its name and songs."""
+    url = str((request.get_json(silent=True) or {}).get("url") or "").strip()[:500]
+    m = PLAYLIST_RE.search(url)
+    if not m:
+        return jsonify(error="That doesn't look like a YouTube or YouTube Music playlist link"), 400
+    pid = m.group(1)
+    pid = pid[2:] if pid.startswith("VL") else pid
+    try:
+        pl = yt.get_playlist(pid, limit=500)
+    except Exception:
+        return jsonify(error="Couldn't open that playlist (is it public or unlisted?)"), 502
+    tracks = [norm(t) for t in pl.get("tracks") or [] if t.get("videoId")]
+    return jsonify(name=(pl.get("title") or "Imported playlist")[:100], tracks=tracks)
+
+
+def match_song(title, artist, dur=0):
+    """The best YouTube Music song for a title and artist (from another app's playlist), or None."""
+    title, artist = str(title or "").strip()[:200], str(artist or "").strip()[:200]
+    if not title:
+        return None
+    res = [r for r in (yt.search(f"{title} {artist}".strip(), filter="songs", limit=8) or []) if r.get("videoId")]
+    want_t, want_a = plain(song_core(title, artist) or title), plain(main_artist(artist))
+
+    def score(r):
+        n = norm(r)
+        got_t, got_a = plain(song_core(n["title"], n["artist"]) or n["title"]), plain(n["artist"])
+        sc = 0
+        sc += 4 if got_t == want_t else 2 if want_t and (want_t in got_t or got_t in want_t) else 0
+        sc += 3 if want_a and want_a in got_a else 0
+        if dur and n["duration"]:
+            sc += 2 if abs(n["duration"] - dur) <= 3 else 1 if abs(n["duration"] - dur) <= 10 else -1
+        return sc
+    best = max(res, key=score, default=None)
+    return norm(best) if best is not None and score(best) >= 4 else None
+
+
+@app.post("/api/import/match")
+def import_match():
+    """Songs from another app's playlist (title, artist, length in seconds), up to 25 at a time:
+    each one's YouTube Music match, or null where none was good enough."""
+    rows = ((request.get_json(silent=True) or {}).get("rows") or [])[:25]
+    if not isinstance(rows, list):
+        abort(400)
+    rows = [r if isinstance(r, dict) else {} for r in rows]
+
+    def one(r):
+        try:
+            return match_song(r.get("title"), r.get("artist"), float(r.get("duration") or 0))
+        except Exception:
+            return None
+    return jsonify(tracks=list(pool.map(one, rows)))
+
+
+# ======================= controlling one device from another =======================
+# Each device playing music tells the PC what's on every few seconds; the others can show it
+# ("Playing on iPhone") and send it play/pause/next/previous/seek, which it picks up with its next
+# report (or by asking, while Waltz is open on it).
+REMOTE: dict[str, dict] = {}            # device id -> what it's playing
+REMOTE_CMDS: dict[str, list] = {}       # device id -> commands waiting for it
+REMOTE_ACTIONS = ("play", "pause", "next", "prev", "seek")
+DEV_RE = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
+remote_lock = threading.Lock()
+
+
+def remote_take(dev):
+    with remote_lock:
+        now = time.time()
+        cmds = [c for c in REMOTE_CMDS.pop(dev, []) if now - c["at"] < 30]
+    return [{"action": c["action"], "value": c["value"]} for c in cmds]
+
+
+@app.post("/api/remote/beat")
+def remote_beat():
+    b = request.get_json(silent=True) or {}
+    dev = str(b.get("dev") or "")
+    if not DEV_RE.match(dev):
+        abort(400)
+    t = b.get("track") if isinstance(b.get("track"), dict) else None
+    with remote_lock:
+        if t and t.get("id"):
+            REMOTE[dev] = {"dev": dev, "name": str(b.get("name") or "Another device")[:40],
+                           "track": {k: str(t.get(k) or "")[:300] for k in ("id", "title", "artist", "album", "art")},
+                           "duration": float(b.get("duration") or 0), "position": float(b.get("position") or 0),
+                           "paused": bool(b.get("paused")), "at": time.time()}
+        else:
+            REMOTE.pop(dev, None)
+        for k in [k for k, v in REMOTE.items() if time.time() - v["at"] > 600]:
+            REMOTE.pop(k, None)
+    return jsonify(cmds=remote_take(dev))
+
+
+@app.get("/api/remote")
+def remote_state():
+    """What another device is playing (the one that reported last), for this one to show."""
+    me, now = request.args.get("dev", ""), time.time()
+    with remote_lock:
+        others = [v for k, v in REMOTE.items() if k != me and now - v["at"] < 30]
+    if not others:
+        return jsonify(playing=None)
+    v = dict(max(others, key=lambda v: (not v["paused"], v["at"])))
+    if not v["paused"]:
+        v["position"] = min(v["position"] + now - v["at"], v["duration"] or 1e9)
+    v["age"] = round(now - v["at"], 1)
+    return jsonify(playing=v, cmds=remote_take(me) if DEV_RE.match(me) else [])
+
+
+@app.post("/api/remote/command")
+def remote_command():
+    b = request.get_json(silent=True) or {}
+    dev, action = str(b.get("dev") or ""), str(b.get("action") or "")
+    if not DEV_RE.match(dev) or action not in REMOTE_ACTIONS:
+        return jsonify(error="bad command"), 400
+    try:
+        value = float(b.get("value") or 0)
+    except (TypeError, ValueError):
+        value = 0.0
+    with remote_lock:
+        q = REMOTE_CMDS.setdefault(dev, [])
+        q.append({"action": action, "value": value, "at": time.time()})
+        del q[:-10]
+    return jsonify(ok=True)
+
+
 # ======================= Home feed =======================
 home_cache: dict[str, tuple[float, dict]] = {}
 HOME_TTL = 3 * 3600
