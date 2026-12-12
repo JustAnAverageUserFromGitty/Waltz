@@ -9,6 +9,7 @@ import os
 for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_v, "2")
 import getpass
+import gzip
 import hashlib
 import hmac
 import io
@@ -4441,16 +4442,52 @@ def app_version():
     m = f.stat().st_mtime_ns
     if _ver.get("m") != m:
         raw = f.read_bytes()
-        _ver.update(m=m, raw=raw, v=hashlib.sha1(raw).hexdigest()[:12])
+        v = hashlib.sha1(raw).hexdigest()[:12]
+        page = raw.replace(b"__WALTZ_VER__", v.encode())
+        _ver.update(m=m, raw=raw, v=v, page=page, gz=gzip.compress(page, 9))
     return _ver
 
 
 @app.get("/")
 def index():
     v = app_version()
-    r = make_response(v["raw"].replace(b"__WALTZ_VER__", v["v"].encode()))
+    etag = f'"{v["v"]}"'
+    # The phone opens Waltz from its saved copy and asks for the page again in the background each
+    # time: if nothing changed, "304: same as yours" (a few bytes) instead of the whole page again.
+    if etag in request.headers.get("If-None-Match", ""):
+        r = make_response("", 304)
+    elif "gzip" in request.headers.get("Accept-Encoding", ""):        # ~70% smaller on the way
+        r = make_response(v["gz"])
+        r.headers["Content-Encoding"] = "gzip"
+    else:
+        r = make_response(v["page"])
     r.headers["Content-Type"] = "text/html; charset=utf-8"
     r.headers["Cache-Control"] = "no-cache"
+    r.headers["ETag"] = etag
+    r.headers["Vary"] = "Accept-Encoding"
+    return r
+
+
+GZIP_TYPES = {"application/json", "text/html", "text/css", "text/plain", "application/javascript",
+              "image/svg+xml", "application/manifest+json"}
+
+
+@app.after_request
+def compress_text(r):
+    """Text answers (your library, search results, lyrics…) sent gzipped: often 70-80% smaller,
+    which matters on mobile data and over Tailscale. Songs, pictures and streams are left alone."""
+    try:
+        if (r.status_code != 200 or r.direct_passthrough or r.is_streamed or "Content-Encoding" in r.headers
+                or r.mimetype not in GZIP_TYPES or "gzip" not in request.headers.get("Accept-Encoding", "")):
+            return r
+        data = r.get_data()
+        if len(data) < 1400:
+            return r
+        r.set_data(gzip.compress(data, 5))
+        r.headers["Content-Encoding"] = "gzip"
+        r.headers.add("Vary", "Accept-Encoding")
+    except Exception:
+        pass
     return r
 
 

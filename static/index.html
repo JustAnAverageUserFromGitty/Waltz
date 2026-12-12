@@ -475,12 +475,12 @@ body.sway #main{animation:sway 1.3s ease-in-out 3}
   <div id="fBg"></div><div id="fShade"></div><div id="fGlow"></div><div id="fFlash"></div>
   <div id="fIn">
     <div class="fhead">
-      <button class="iconbtn" id="fClose" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></button>
+      <button class="iconbtn" id="fClose" aria-label="Close player" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></button>
       <span id="fFrom">NOW PLAYING</span>
       <div style="display:flex"><button class="iconbtn" id="fNotes" style="color:var(--ink);display:none" aria-label="Sheet music"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="17.5" cy="16" r="2.5" fill="currentColor"/></svg></button>
       <button class="iconbtn" id="fLyrics" style="color:var(--ink)" aria-label="Lyrics"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h11M4 11h11M4 16h6"/><circle cx="17.5" cy="16.5" r="2.5"/><path d="M20 16.5V6l2-1"/></svg></button>
       <button class="iconbtn" id="fSleep" style="color:var(--ink);position:relative" aria-label="Sleep timer"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg><small id="fSleepT"></small></button>
-      <button class="iconbtn" id="fQueue" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 5h14v2H3zm0 6h14v2H3zm0 6h9v2H3zm14-2 5 3-5 3z"/></svg></button></div>
+      <button class="iconbtn" id="fQueue" aria-label="Queue" style="color:var(--ink)"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 5h14v2H3zm0 6h14v2H3zm0 6h9v2H3zm14-2 5 3-5 3z"/></svg></button></div>
     </div>
     <div id="fArt" class="cov"></div>
     <div id="queuePane"></div>
@@ -491,17 +491,17 @@ body.sway #main{animation:sway 1.3s ease-in-out 3}
     <div class="frow">
       <div class="meta"><div class="t" id="fTitle"></div><div class="a" id="fArtist"></div></div>
       <button class="iconbtn" id="fDl" aria-label="Download"></button>
-      <button class="iconbtn" id="fLike"></button>
+      <button class="iconbtn" id="fLike" aria-label="Like"></button>
       <button class="iconbtn" id="fMore" aria-label="More" style="color:var(--ink);font-size:22px">⋯</button>
     </div>
-    <input type="range" id="seek" min="0" max="1000" value="0">
+    <input type="range" id="seek" aria-label="Song position" min="0" max="1000" value="0">
     <div class="times"><span id="tCur">0:00</span><button id="fFeel" hidden aria-label="About this song"></button><span id="tDur">0:00</span></div>
     <div class="ctrls">
-      <button class="iconbtn dot" id="bShuf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h3c5 0 7 12 12 12h3M3 18h3c2 0 3.5-2 4.5-4M21 6h-3c-2 0-3.5 2-4.5 4M18 3l3 3-3 3M18 15l3 3-3 3"/></svg></button>
-      <button class="iconbtn" id="bPrev" style="color:var(--ink)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zm3 7 10-7v14z"/></svg></button>
-      <button class="play" id="bPlay"></button>
-      <button class="iconbtn" id="bNext" style="color:var(--ink)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM5 5l10 7-10 7z"/></svg></button>
-      <button class="iconbtn dot" id="bRep"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></svg><span class="one" id="repOne"></span></button>
+      <button class="iconbtn dot" id="bShuf" aria-label="Shuffle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h3c5 0 7 12 12 12h3M3 18h3c2 0 3.5-2 4.5-4M21 6h-3c-2 0-3.5 2-4.5 4M18 3l3 3-3 3M18 15l3 3-3 3"/></svg></button>
+      <button class="iconbtn" id="bPrev" aria-label="Previous" style="color:var(--ink)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zm3 7 10-7v14z"/></svg></button>
+      <button class="play" id="bPlay" aria-label="Play or pause"></button>
+      <button class="iconbtn" id="bNext" aria-label="Next" style="color:var(--ink)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM5 5l10 7-10 7z"/></svg></button>
+      <button class="iconbtn dot" id="bRep" aria-label="Repeat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></svg><span class="one" id="repOne"></span></button>
     </div>
     <div class="volrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z"/></svg>
       <input type="range" id="vol" min="0" max="100" value="100" aria-label="Volume">
@@ -511,7 +511,7 @@ body.sway #main{animation:sway 1.3s ease-in-out 3}
 </section>
 
 <div id="login">
-  <img src="/icon.png" alt="">
+  <img src="/icon.png" alt="" loading="lazy" decoding="async">
   <h1 style="margin:0">Waltz</h1>
   <div class="muted">Enter the password you set on your PC</div>
   <form id="loginForm" style="width:100%;display:flex;flex-direction:column;align-items:center">
@@ -1080,7 +1080,7 @@ function render() {
     const tiles = [getPl('liked'), ...(rep.tracks.length ? [rep] : []), ...(saved.size ? [getPl('downloads')] : []), ...lib.playlists].slice(0, 8);
     const off = !canStream(), dl = downloadedTracks().slice(0, 20), top = topSongs();
     const playable = ts => off ? ts.filter(t => saved.has(t.id)) : ts;
-    m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button id="verpill" data-update class="${verState.isNew ? 'new' : ''}">${esc(verState.label)}</button>${off ? '' : `<button class="iconbtn" data-pcmenu style="color:var(--ink)" aria-label="Your PC">${ICON.power}</button>`}<button class="iconbtn" data-settings style="color:var(--ink)">${ICON.gear}</button></div></div>
+    m.innerHTML = `<div class="top"><h1>${greet}</h1><div style="display:flex;gap:6px;align-items:center">${offline}<button id="verpill" data-update class="${verState.isNew ? 'new' : ''}">${esc(verState.label)}</button>${off ? '' : `<button class="iconbtn" data-pcmenu style="color:var(--ink)" aria-label="Your PC">${ICON.power}</button>`}<button class="iconbtn" data-settings style="color:var(--ink)" aria-label="Settings">${ICON.gear}</button></div></div>
       ${off ? '' : '<div id="remoteSlot"></div>'}
       ${off ? '' : `<button class="pickme" data-pickme>${ICON.play.replace('<svg', '<svg width="22" height="22"')}<span>Play something for me<br><small>${home?.mixes?.length ? 'From your mixes' : 'Picked by YouTube Music'} · keeps going on its own</small></span></button>`}
       ${off || (lib.log || []).length < 5 ? '' : `<button class="wrapbtn" data-wrapped><span class="wrstar">✦</span><span>Your Waltz Wrapped<br><small>Your top songs, artists and more of ${new Date().getFullYear()}</small></span></button>`}
@@ -1125,7 +1125,7 @@ function render() {
       m.innerHTML = `<button class="back" data-back>‹</button>
         <div class="arthead"><div class="artpic" style="background-image:url('${esc(artURL({ art: a.art }))}')"></div><h1 style="margin:0">${esc(a.name)}</h1>
         <div class="muted">${[a.listeners ? esc(a.listeners) + ' monthly listeners' : '', mine ? `you've played them ${mine} time${mine === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}</div></div>
-        ${a.songs.length ? `<div class="plbar"><div class="sp"></div><button class="iconbtn" data-artshuffle>${ICON.shuffle}</button><button class="bigplay" data-artplay>${ICON.play.replace('<svg', '<svg width="26" height="26"')}</button></div>` : ''}
+        ${a.songs.length ? `<div class="plbar"><div class="sp"></div><button class="iconbtn" data-artshuffle aria-label="Shuffle">${ICON.shuffle}</button><button class="bigplay" data-artplay>${ICON.play.replace('<svg', '<svg width="26" height="26"')}</button></div>` : ''}
         ${a.songs.length ? `<h2>Popular</h2>${rows(a.songs.slice(0, view.more ? 40 : 5), 'art')}${a.songs.length > 5 ? `<button class="pill" data-artmore style="margin:6px 0 4px">${view.more ? 'Show less' : 'Show more'}</button>` : ''}` : '<div class="empty">No songs found for this artist</div>'}
         ${albumCards('Albums', a.albums)}${albumCards('Singles & EPs', a.singles)}
         ${a.about ? `<h2>About</h2><p class="artabout" data-artabout>${esc(a.about)}</p>` : ''}
@@ -1141,7 +1141,7 @@ function render() {
       m.innerHTML = `<button class="back" data-back>‹</button>
         <div class="plhead albhead"><div class="cov" style="background-image:url('${esc(artURL({ art: d.art }))}')"></div><h1 style="margin:0">${esc(d.title)}</h1>
         <div class="muted"><a data-albartist style="color:inherit;text-decoration:underline">${esc(d.artist)}</a>${d.year ? ' · ' + esc(d.year) : ''} · ${d.tracks.length} song${d.tracks.length === 1 ? '' : 's'}${mins ? ', ' + mins + ' min' : ''}</div></div>
-        ${d.tracks.length ? `<div class="plbar"><div class="sp"></div><button class="iconbtn" data-albshuffle>${ICON.shuffle}</button><button class="bigplay" data-albplay>${ICON.play.replace('<svg', '<svg width="26" height="26"')}</button></div>` : ''}
+        ${d.tracks.length ? `<div class="plbar"><div class="sp"></div><button class="iconbtn" data-albshuffle aria-label="Shuffle">${ICON.shuffle}</button><button class="bigplay" data-albplay>${ICON.play.replace('<svg', '<svg width="26" height="26"')}</button></div>` : ''}
         ${rows(d.tracks, 'alb')}`;
     }
   } else if (view.name === 'playlist') {
@@ -1149,11 +1149,11 @@ function render() {
     const have = pl.tracks.filter(t => saved.has(t.id)).length;
     m.innerHTML = `<button class="back" data-back>‹</button>
       <div class="plhead">${plCover(pl)}<h1 style="margin:0">${esc(pl.name)}</h1>${pl.smart ? `<div class="muted" style="margin-bottom:2px">${SMART[pl.id].about}</div>` : ''}<div class="muted">${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'} · ${pl.id === 'downloads' ? mb([...saved.values()].reduce((a, b) => a + b, 0)) + ' on this phone' : have + ' downloaded'}</div></div>
-      <div class="plbar">${!isSpecial(pl.id) ? `<button class="iconbtn" data-plmenu style="font-size:22px">⋯</button>` : ''}
+      <div class="plbar">${!isSpecial(pl.id) ? `<button class="iconbtn" data-plmenu style="font-size:22px" aria-label="Playlist options">⋯</button>` : ''}
         ${view.edit ? '' : have < pl.tracks.length ? '<button class="pill" data-pldl>↓ Download all</button>' : ''}
         ${pl.id === 'history' && pl.tracks.length ? '<button class="pill" data-clearhist>Clear</button>' : ''}
         ${pl.id !== 'downloads' && pl.id !== 'history' && !pl.smart && pl.tracks.length > 1 ? `<button class="pill ${view.edit ? 'done' : ''}" data-reorder>${view.edit ? 'Done' : '⇅ Reorder'}</button>` : ''}<div class="sp"></div>
-        <button class="iconbtn" data-plshuffle>${ICON.shuffle}</button>
+        <button class="iconbtn" data-plshuffle aria-label="Shuffle">${ICON.shuffle}</button>
         <button class="bigplay" data-plplay>${ICON.play.replace('<svg', '<svg width="26" height="26"')}</button></div>
       ${view.edit ? '<div class="muted" style="font-size:13px;margin:0 0 6px">Drag ≡ to move a song</div>' : ''}
       ${pl.tracks.length >= 6 && !view.edit ? `<input class="filter" id="plfind" type="search" autocomplete="off" placeholder="Find in ${esc(pl.name)}" value="${esc(view.f || '')}">` : ''}

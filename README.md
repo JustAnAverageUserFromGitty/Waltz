@@ -127,6 +127,9 @@ Then open `http://<that machine>:8765`. Everything Waltz keeps is in the `waltz-
   that's paused with Waltz in the background gets them once Waltz is opened again.
 - The full player shows a frame from the song's official music video behind it.
 - **⚙ on Home** shows storage, downloads everything, has optional auto-cleanup, and removes downloads.
+- **Light on data:** the app opens instantly from the copy saved on your phone. In the background it checks the
+  PC for a newer one, and if nothing changed the answer is a few bytes. The app (when it did change), your
+  library, search results and lyrics travel compressed, about 70% smaller.
 - **Fast starts:** a song plays as soon as the first bit arrives, never after a full download (saving to the
   phone, when on, happens in the background). The PC also keeps the first ~30 seconds of the songs you're likely
   to tap (search results, Home, recently played, the playlist you opened), so those start instantly.
