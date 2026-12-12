@@ -292,6 +292,15 @@ def merge_lib(b, s, l):
     for k, v in (l.get("added") or {}).items():
         added[k] = max(v or 0, added.get(k) or 0)
     out["added"] = added
+    # songs skipped early ([times, when]), from every device: the newest word on each song wins
+    skips = {k: v for k, v in (s.get("skips") or {}).items() if isinstance(v, list) and len(v) == 2}
+    for k, v in (l.get("skips") or {}).items():
+        if isinstance(v, list) and len(v) == 2 and (k not in skips or (v[1] or 0) >= (skips[k][1] or 0)):
+            skips[k] = v
+    for k in set((s.get("skips") or {})) - set(l.get("skips") or {}):   # forgiven on this device since
+        if b is not None and k in ((b or {}).get("skips") or {}) and k in skips and skips[k] == (b.get("skips") or {}).get(k):
+            skips.pop(k)
+    out["skips"] = dict(sorted(skips.items(), key=lambda kv: -(kv[1][1] or 0))[:500])
     # listening history: songs removed from it (or a cleared history) stay gone on every device,
     # unless the song is played again later
     # (the device that changed it last wins, so an Undo sticks too)
@@ -1122,12 +1131,18 @@ def compress(raw, max_w, quality):
     if im.width > max_w:
         im = im.resize((max_w, round(im.height * max_w / im.width)), Image.LANCZOS)
     out = io.BytesIO()
-    im.save(out, "JPEG", quality=quality, optimize=True, progressive=True)
+    # WebP: the same picture in about a third less space than JPEG (every iPhone since iOS 14 shows it)
+    im.save(out, "WEBP", quality=quality, method=6)
     return out.getvalue()
 
 
+def art_path(url):
+    return IMGS / ("a3_" + hashlib.sha1(url.encode()).hexdigest() + ".webp")
+
+
 def img_response(path):
-    return send_file(path, mimetype="image/jpeg", max_age=60 * 60 * 24 * 30)
+    return send_file(path, mimetype="image/webp" if path.suffix == ".webp" else "image/jpeg",
+                     max_age=60 * 60 * 24 * 30)
 
 
 def square_thumb(raw):
@@ -1155,7 +1170,7 @@ def art():
     url = request.args.get("u", "")
     if urlparse(url).hostname not in IMG_HOSTS:
         abort(400)
-    path = IMGS / ("a2_" + hashlib.sha1(url.encode()).hexdigest() + ".jpg")
+    path = art_path(url)
     if not path.exists():
         try:
             raw = fetch(url)
@@ -1172,7 +1187,7 @@ def backdrop(vid):
     """One sharp frame from the official music video, ~50 KB."""
     if not ID_RE.match(vid):
         abort(404)
-    path = IMGS / f"b_{vid}.jpg"
+    path = IMGS / f"b2_{vid}.webp"
     none = IMGS / f"b_{vid}.none"
     if not path.exists() and not none.exists():
         with lock_for("b" + vid):
@@ -1318,7 +1333,7 @@ def tidy_storage():
             else:
                 kept_back.append(name)
     old = time.time() - KEEP_DAYS * 86400
-    for folder, pattern in ((IMGS, "a_*.jpg"), (MUTOPIA, "*")):
+    for folder, pattern in ((IMGS, "a_*.jpg"), (IMGS, "a2_*.jpg"), (IMGS, "b_*.jpg"), (MUTOPIA, "*")):
         for f in list(folder.rglob(pattern)) if folder.exists() else []:
             try:
                 st = f.stat()
@@ -2676,12 +2691,12 @@ def done(vid):
     if not ID_RE.match(vid):
         abort(404)
     with lock_for(vid + "opus"), lock_for(vid + "aac"):
-        for f in (CACHE / f"{vid}.webm", CACHE / f"{vid}.m4a", IMGS / f"b_{vid}.jpg",
+        for f in (CACHE / f"{vid}.webm", CACHE / f"{vid}.m4a", IMGS / f"b2_{vid}.webp",
                   IMGS / f"b_{vid}.none", LYRICS / f"{vid}.json"):
             f.unlink(missing_ok=True)
     u = request.args.get("u", "")
     if u and urlparse(u).hostname in IMG_HOSTS:
-        (IMGS / ("a2_" + hashlib.sha1(u.encode()).hexdigest() + ".jpg")).unlink(missing_ok=True)
+        art_path(u).unlink(missing_ok=True)
     return jsonify(ok=True)
 
 

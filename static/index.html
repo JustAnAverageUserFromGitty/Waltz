@@ -411,6 +411,30 @@ body.sway #main{animation:sway 1.3s ease-in-out 3}
 .sfxb{width:34px;height:34px;border-radius:50%;border:0;background:var(--card2);color:var(--ink);font-size:14px;flex:none}
 .sfxvol{display:flex;align-items:center;gap:10px;padding:10px 4px}.sfxvol input{flex:1;accent-color:var(--accent)}
 .sfxrow .switch{flex:none}
+/* ---- motion: springy, like iOS (Waltz 3.12) ---- */
+:root{--spring:cubic-bezier(.32,.72,0,1);--bounce:cubic-bezier(.34,1.56,.64,1)}
+#full{transition:transform .5s var(--spring)}
+#sheet{transition:transform .44s var(--spring)}
+#shade{transition:opacity .3s ease}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+@keyframes miniIn{from{opacity:0;transform:translateY(26px) scale(.95)}}
+@keyframes bump{0%{transform:scale(.9);opacity:.5}60%{transform:scale(1.015);opacity:1}}
+#sheet.open>*{animation:rise .4s var(--spring) backwards}
+#sheet.open>*:nth-child(2){animation-delay:.025s}#sheet.open>*:nth-child(3){animation-delay:.05s}#sheet.open>*:nth-child(4){animation-delay:.075s}
+#sheet.open>*:nth-child(5){animation-delay:.1s}#sheet.open>*:nth-child(6){animation-delay:.12s}#sheet.open>*:nth-child(7){animation-delay:.14s}#sheet.open>*:nth-child(n+8){animation-delay:.16s}
+#main.enter>*{animation:rise .45s var(--spring) backwards}
+#main.enter>*:nth-child(2){animation-delay:.03s}#main.enter>*:nth-child(3){animation-delay:.06s}#main.enter>*:nth-child(4){animation-delay:.09s}
+#main.enter>*:nth-child(5){animation-delay:.12s}#main.enter>*:nth-child(6){animation-delay:.15s}#main.enter>*:nth-child(n+7){animation-delay:.18s}
+#mini.show{animation:miniIn .5s var(--spring) backwards}
+#fArt.bump{animation:bump .55s var(--spring)}
+#toast{transform:translateX(-50%) translateY(16px) scale(.9);transition:opacity .2s,transform .45s var(--bounce)}
+#toast.show{transform:translateX(-50%)}
+/* a press squishes, a release springs back */
+.row,.card,.tile,.pickme,.wrapbtn,#sheet .opt,.set .item,.iconbtn{transition:transform .4s var(--bounce)}
+:is(.row,.card,.tile,.pickme,.wrapbtn,#sheet .opt,.set .item):active{transform:scale(.965);transition-duration:.1s}
+.iconbtn:active{transform:scale(.84);transition-duration:.08s}
+#plrows.edit .row,#plrows.edit .row:active{transform:none;transition:transform .15s}
+@media (prefers-reduced-motion:reduce){#main.enter>*,#sheet.open>*,#mini.show,#fArt.bump{animation:none}#full,#sheet{transition-duration:.2s}}
 </style>
 </head>
 <body>
@@ -752,7 +776,7 @@ setInterval(() => { if (!document.hidden) pullLib(); }, 5000);
 addEventListener('focus', () => pullLib());
 const isLiked = id => lib.liked.some(t => t.id === id);
 function toggleLike(t) {
-  if (isLiked(t.id)) { const k = lib.liked.findIndex(x => x.id === t.id), was = lib.liked[k]; lib.liked = lib.liked.filter(x => x.id !== t.id); toast('Removed from Liked Songs', () => { if (!isLiked(t.id)) lib.liked.splice(k, 0, was); }); }
+  if (isLiked(t.id)) { const k = lib.liked.findIndex(x => x.id === t.id), was = lib.liked[k]; lib.liked = lib.liked.filter(x => x.id !== t.id); sfx('unlike'); toast('Removed from Liked Songs', () => { if (!isLiked(t.id)) lib.liked.splice(k, 0, was); }); }
   else { lib.liked.unshift(slim(t)); markAdded(t); autoSave(t); sfx('like'); toast('Added to Liked Songs'); }
   save(); render(); updateNow();
 }
@@ -880,8 +904,14 @@ function plRows(pl) {
   }
   return rows(list, 'pl') || `<div class="empty">${pl.id === 'downloads' ? 'No downloads yet. Songs you play, like or add to a playlist show up here.' : 'No songs yet. Find some in Search and tap ⋯ → Add to playlist.'}</div>`;
 }
+let lastView = '';
 function render() {
   const tab = view.tab || view.name;
+  const vk = view.name + '/' + (view.id || '') + '/' + (view.tab || '');
+  if (vk !== lastView) {     // a new page: its parts rise in one after the other
+    lastView = vk; const mm = $('#main'); mm.classList.remove('enter'); void mm.offsetWidth; mm.classList.add('enter');
+    clearTimeout(render.t); render.t = setTimeout(() => mm.classList.remove('enter'), 900);
+  }
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const m = $('#main'), offline = canStream() ? '' : `<button class="offbadge" data-retry>${navigator.onLine ? 'PC is off · Retry' : 'Offline'}</button>`;
   if (view.name === 'home') {
@@ -1086,12 +1116,60 @@ function topSongs() {
   const known = knownTracks(), plays = lib.plays || {};
   return Object.entries(plays).filter(([id, n]) => n >= 2 && known.has(id)).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id]) => known.get(id));
 }
-function homeSeeds() {   // up to 3 songs by different artists you're into
-  const seen = new Set(), out = [];
-  for (const t of [...topSongs(), ...lib.liked, ...lib.recent]) {
-    const a = (t.artist || '').split(',')[0].trim().toLowerCase();
-    if (!a || seen.has(a)) continue; seen.add(a); out.push(t); if (out.length === 3) break;
+/* ---- what to play next: your taste, learned from what you play, like and skip ----
+   A play counts for less as it gets older (half as much after 3 weeks), a like counts extra
+   (newer likes more), and a song you skip early counts against it (and its artist, a little). */
+const artistOf = t => (t?.artist || '').split(/,| & | feat\.? | ft\.? /i)[0].trim().toLowerCase();
+const songKey = t => (t?.title || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/[^a-z0-9]+/g, '') + '|' + artistOf(t);
+function taste() {
+  const now = Date.now(), song = new Map(), artist = new Map(), known = knownTracks();
+  const add = (id, v) => { song.set(id, (song.get(id) || 0) + v); const a = artistOf(known.get(id)); if (a) artist.set(a, (artist.get(a) || 0) + v); };
+  for (const [id, at] of lib.log || []) add(id, Math.pow(0.5, (now - at) / (21 * DAY)));
+  lib.liked.forEach((t, i) => add(t.id, 1.5 * Math.pow(0.5, i / 40)));
+  for (const [id, [n, at]] of Object.entries(lib.skips || {})) add(id, -0.8 * n * Math.pow(0.5, (now - at) / (30 * DAY)));
+  return { song, artist };
+}
+const skippedLots = id => { const k = (lib.skips || {})[id]; return k && k[0] >= 2 && Date.now() - k[1] < 60 * DAY; };
+function noteSkip(t) {     // skipped in the first 30 seconds: it wasn't what you wanted right now
+  lib.skips = lib.skips || {}; const k = lib.skips[t.id] || [0, 0];
+  lib.skips[t.id] = [Math.min(k[0] + 1, 5), Date.now()];
+  const ids = Object.keys(lib.skips); if (ids.length > 500) ids.sort((x, y) => lib.skips[x][1] - lib.skips[y][1]).slice(0, ids.length - 500).forEach(id => delete lib.skips[id]);
+  save();
+}
+function noteHeard(t) {    // played to the end: forgive an earlier skip
+  const k = (lib.skips || {})[t.id]; if (!k) return;
+  if (k[0] <= 1) delete lib.skips[t.id]; else lib.skips[t.id] = [k[0] - 1, k[1]];
+  save();
+}
+/* A list made nicer to listen to: no songs you keep skipping, no second upload of the same song,
+   at most `cap` songs per artist, and the same artist never twice in a row when it can be helped. */
+function tidyMix(tracks, { cap = 3, fresh = 0 } = {}) {
+  const seen = new Set(), per = new Map(), now = Date.now(), out = [];
+  for (const t of tracks) {
+    if (!t?.id || skippedLots(t.id) || seen.has(songKey(t)) || seen.has(t.id)) continue;
+    if (fresh && now - (lib.lastPlayed[t.id] || 0) < fresh) continue;
+    const a = artistOf(t); if ((per.get(a) || 0) >= cap) continue;
+    seen.add(songKey(t)); seen.add(t.id); per.set(a, (per.get(a) || 0) + 1); out.push(t);
   }
+  for (let i = 1; i < out.length; i++) if (artistOf(out[i]) && artistOf(out[i]) === artistOf(out[i - 1])) {
+    const j = out.findIndex((x, k) => k > i && artistOf(x) !== artistOf(out[i - 1]));
+    if (j > -1) out.splice(i, 0, out.splice(j, 1)[0]);
+  }
+  return out;
+}
+function homeSeeds() {   // 4 songs by different artists you're into, a different 4 each day
+  const { song, artist } = taste(), known = knownTracks(), day = Math.floor(Date.now() / DAY);
+  let r = day * 9301 + 49297; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;   // the same picks all day
+  const best = new Map();
+  for (const [id, v] of song) { const t = known.get(id), a = artistOf(t); if (!t || !a || v <= 0 || skippedLots(id)) continue;
+    const sc = v + 0.3 * (artist.get(a) || 0); if (!best.has(a) || best.get(a).sc < sc) best.set(a, { t, sc }); }
+  const pool = [...best.values()].sort((x, y) => y.sc - x.sc).slice(0, 14), out = [];
+  while (out.length < 4 && pool.length) {        // likelier the more you like it, but not always the top ones
+    const tot = pool.reduce((n, x) => n + Math.sqrt(x.sc), 0); let k = rnd() * tot, i = 0;
+    while (i < pool.length - 1 && (k -= Math.sqrt(pool[i].sc)) > 0) i++;
+    out.push(pool.splice(i, 1)[0].t);
+  }
+  if (!out.length) for (const t of [...lib.liked, ...lib.recent]) { if (!out.some(x => artistOf(x) === artistOf(t))) out.push(t); if (out.length === 3) break; }
   return out;
 }
 async function loadMix(force) {
@@ -1100,9 +1178,12 @@ async function loadMix(force) {
   if (!force && home && home.key === key && Date.now() - home.at < 3 * 3600e3) return;
   try {
     const r = await api(`/api/home?f=${fmt}&seeds=${key}`); if (!r.ok) return;
-    const d = await r.json(), byId = new Map(seeds.map(t => [t.id, t]));
-    home = { key, at: Date.now(), shelves: d.shelves || [],
-      mixes: (d.mixes || []).map(m => ({ title: 'More like ' + ((byId.get(m.seed)?.artist || '').split(',')[0] || 'this'), tracks: m.tracks })) };
+    const d = await r.json(), byId = new Map(seeds.map(t => [t.id, t])), known = knownTracks();
+    const mixes = (d.mixes || []).map(m => ({ title: 'More like ' + ((byId.get(m.seed)?.artist || '').split(',')[0] || 'this'), tracks: tidyMix(m.tracks) }));
+    // New to you: songs from all of it that you've never played, liked or saved
+    const fresh = tidyMix(shuffleArr([...mixes.flatMap(m => m.tracks.slice(2)), ...(d.shelves || []).flatMap(s => s.tracks)].filter(t => !known.has(t.id))), { cap: 2 });
+    if (fresh.length >= 8) mixes.push({ title: 'New to you', tracks: fresh.slice(0, 25) });
+    home = { key, at: Date.now(), shelves: (d.shelves || []).map(s => ({ ...s, tracks: tidyMix(s.tracks, { cap: 4 }) })), mixes };
     localStorage.setItem('home', JSON.stringify(home)); if (view.name === 'home') render();
     warmLinks([...home.mixes, ...home.shelves].flatMap(x => x.tracks.slice(0, 2)));
   } catch {}
@@ -1110,11 +1191,15 @@ async function loadMix(force) {
 async function pickForMe() {
   toast('Picking something…');
   if (!home || !(home.mixes?.length || home.shelves?.length)) await loadMix(true);
-  const pools = [...(home?.mixes || []), ...(home?.shelves || [])].map(x => x.tracks).filter(ts => ts?.length);
+  // your own mixes come up more often than YouTube's shelves
+  const pools = [...(home?.mixes || []).map(m => [m.tracks, 3]), ...(home?.shelves || []).map(s => [s.tracks, 1])].filter(([ts]) => ts?.length);
   if (!pools.length) return toast("Couldn't reach your PC");
-  const pick = pools[Math.floor(Math.random() * pools.length)];
+  let k = Math.random() * pools.reduce((n, p) => n + p[1], 0), i = 0;
+  while (i < pools.length - 1 && (k -= pools[i][1]) > 0) i++;
+  const pick = tidyMix(pools[i][0], { fresh: 2 * 3600e3 });      // (nothing you played in the last 2 hours)
   autoFor = '';
-  playList(pick, Math.floor(Math.random() * pick.length), true, 'Picked for you');
+  const list = pick.length >= 5 ? pick : pools[i][0];
+  playList(list, Math.floor(Math.random() * Math.min(list.length, 6)), true, 'Picked for you');
 }
 async function startRadio(t) {
   toast('Starting song radio…');
@@ -1178,8 +1263,8 @@ addEventListener('online', () => checkPC());
 addEventListener('offline', () => setPC(false));
 
 /* ================= menus ================= */
-function openSheet(html) { $('#sheet').dataset.about = ''; $('#sheet').dataset.share = ''; $('#sheet').onsubmit = null; $('#sheet').onclick = null; $('#sheet').innerHTML = html; $('#sheet').classList.add('open'); $('#shade').classList.add('open'); }
-function closeSheet() { $('#sheet').classList.remove('open'); $('#shade').classList.remove('open'); }
+function openSheet(html) { $('#sheet').dataset.about = ''; $('#sheet').dataset.share = ''; $('#sheet').onsubmit = null; $('#sheet').onclick = null; $('#sheet').innerHTML = html; if (!$('#sheet').classList.contains('open')) sfx('sheet'); $('#sheet').classList.add('open'); $('#shade').classList.add('open'); }
+function closeSheet() { if ($('#sheet').classList.contains('open')) sfx('back'); $('#sheet').classList.remove('open'); $('#shade').classList.remove('open'); }
 $('#shade').onclick = closeSheet;
 function trackMenu(tr, plId) {
   const liked = isLiked(tr.id);
@@ -1192,8 +1277,8 @@ function trackMenu(tr, plId) {
     file = new File([rec.blob], name, { type: rec.fmt === 'aac' ? 'audio/mp4' : 'audio/webm' });
   }).catch(() => {});
   const opts = [
-    ['▶', 'Play next', () => { playNext(tr); toast('Playing next'); }],
-    ['≡', 'Add to queue', () => { addQueue(tr); toast('Added to queue'); }],
+    ['▶', 'Play next', () => { playNext(tr); sfx('queue'); toast('Playing next'); }],
+    ['≡', 'Add to queue', () => { addQueue(tr); sfx('queue'); toast('Added to queue'); }],
     [liked ? '♥' : '♡', liked ? 'Remove from Liked Songs' : 'Add to Liked Songs', () => toggleLike(tr)],
     ['＋', 'Add to playlist', () => setTimeout(() => pickPlaylist(tr), 260)],
     ['◉', 'Go to song radio', () => startRadio(tr)],
@@ -1225,7 +1310,7 @@ function pickPlaylist(tr) {
 function plMenu(pl) {
   sheetOpts(`<div class="hdr"><b>${esc(pl.name)}</b></div>`, [
     ['✎', 'Rename', () => { const n = (prompt('Rename playlist', pl.name) || '').trim(); if (n) { pl.name = n; save(); render(); } }],
-    ['≡', 'Add all to queue', () => { pl.tracks.forEach(addQueue); toast('Added to queue'); }],
+    ['≡', 'Add all to queue', () => { pl.tracks.forEach(addQueue); sfx('queue'); toast('Added to queue'); }],
     ['🗑', 'Delete playlist', () => { const k = lib.playlists.indexOf(pl); lib.playlists = lib.playlists.filter(p => p.id !== pl.id); save(); go({ name: 'library' });
       toast(`Deleted ${pl.name}`, () => { if (!lib.playlists.includes(pl)) lib.playlists.splice(k, 0, pl); }); }],
   ]);
@@ -1401,9 +1486,14 @@ async function autoplayMore() {
   const t = queue[qi];
   if (!t || localStorage.getItem('autoplay') === '0' || repeat !== 'off' || autoFor === t.id) return;
   autoFor = t.id;
-  const inQ = new Set(queue.map(x => x.id)); let more = [];
+  const inQ = new Set(queue.map(x => x.id)), inQKey = new Set(queue.map(songKey)); let more = [];
+  // Keep going from the last song you didn't skip, so one skipped song doesn't steer the rest.
+  let seed = t; for (let i = qi; i >= Math.max(0, qi - 6); i--) if (!skipNow.has(queue[i].id)) { seed = queue[i]; break; }
   if (canStream()) {
-    try { const r = await api('/api/radio/' + t.id); if (r.ok) more = (await r.json()).filter(x => !inQ.has(x.id)).slice(0, 15); } catch {}
+    try {
+      const r = await api('/api/radio/' + seed.id);
+      if (r.ok) more = tidyMix((await r.json()).filter(x => !inQ.has(x.id) && !inQKey.has(songKey(x))), { cap: 2, fresh: 3 * 3600e3 }).slice(0, 15);
+    } catch {}
   }
   if (!more.length) more = shuffleArr(downloadedTracks().filter(x => !inQ.has(x.id))).slice(0, 15);   // PC unreachable: use downloads
   if (!more.length || queue[qi]?.id !== t.id) return;
@@ -1417,6 +1507,9 @@ async function showBackdrop(t) {
   $('#full').classList.add('noBg');
   $('#fBg').style.backgroundImage = 'none';
   $('#fArt').style.backgroundImage = `url('${art}')`; $('#mArt').style.backgroundImage = `url('${art}')`;
+  if (showBackdrop.last !== t.id && !$('#full').classList.contains('vinyl')) {   // a new song: its cover pops in
+    showBackdrop.last = t.id; const a = $('#fArt'); a.classList.remove('bump'); void a.offsetWidth; a.classList.add('bump'); setTimeout(() => a.classList.remove('bump'), 600);
+  }
 }
 // A song that can't be had: on to the next one, but never round to the same song again (with repeat,
 // or a queue of just that song, it would try it again every few seconds without end).
@@ -1427,6 +1520,12 @@ function skipBroken(t) {
   if (n > -1) { qi = n; return load(); }
   if (repeat === 'off') return next(true);          // the end of the queue: autoplay's similar songs, if on
   loading = false; holdOff(); updateNow();
+}
+const skipNow = new Set();   // songs skipped this session
+function skipNext() {        // the ⏭ button (in Waltz or on the lock screen)
+  const t = queue[qi];
+  if (t && !loading && audio.currentTime < 30 && (audio.duration || 0) > 45) { skipNow.add(t.id); noteSkip(t); }
+  next(false);
 }
 const nextIndex = () => qi < queue.length - 1 ? qi + 1 : repeat === 'all' && queue.length ? 0 : -1;
 async function next(auto) {
@@ -1851,6 +1950,7 @@ applyMix();
 audio.addEventListener('ended', () => {
   if (silent()) return;
   if (sleepEnd) { sleepEnd = false; showSleep(); audio.currentTime = 0; toast('Sleep timer: paused'); return updateNow(); }
+  if (queue[qi]) noteHeard(queue[qi]);
   next(true);
 });
 audio.addEventListener('error', async () => {
@@ -1924,7 +2024,7 @@ $('#seek').addEventListener('change', () => { const d = audio.duration || 0; if 
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession;
   ms.setActionHandler('play', () => audio.paused ? resume() : 0); ms.setActionHandler('pause', () => { holdOff(); audio.pause(); });
-  ms.setActionHandler('previoustrack', prev); ms.setActionHandler('nexttrack', () => next(false));
+  ms.setActionHandler('previoustrack', prev); ms.setActionHandler('nexttrack', skipNext);
   try { ms.setActionHandler('seekto', d => { audio.currentTime = d.seekTime; }); } catch {}
 }
 $('#mPlay').onclick = e => { e.stopPropagation(); togglePlay(); };
@@ -1994,7 +2094,7 @@ $('#full').addEventListener('click', e => {
   document.addEventListener('touchend', () => { if (fired) setTimeout(() => { fired = false; }, 600); }, true);
   $('#main').addEventListener('contextmenu', e => { const el = e.target.closest('[data-list]'); if (!el || view.edit) return; e.preventDefault(); menuFor(el); });
 })();
-$('#bPlay').onclick = togglePlay; $('#bNext').onclick = () => next(false); $('#bPrev').onclick = prev;
+$('#bPlay').onclick = togglePlay; $('#bNext').onclick = () => { sfx('next'); skipNext(); }; $('#bPrev').onclick = () => { sfx('prev'); prev(); };
 $('#bShuf').onclick = toggleShuffle; $('#bRep').onclick = cycleRepeat;
 
 function prevSong() { if (qi > 0) { qi--; load(); } else audio.currentTime = 0; }
@@ -2473,29 +2573,44 @@ function sceneCheck() {
    it shuts off. Quiet, short, and they mix with your music. Settings > Sounds turns them off. */
 const sfxOn = () => localStorage.getItem('sfx') !== '0';
 let actx = null, actxIdle, noiseBuf = null, lastTapSfx = 0, sfxUntil = 0;
-/* Each sound is a tiny tune: a crisp tick to start, wooden "plucks" (like a marimba), glassy bells,
-   quick little runs and slides, and a short echo so it sparkles. H: T tone, N noise, P pluck, B bell. */
-let tickTock = 0;
+/* Each sound is a tiny tune, made to feel like a game console's menus: bright, short and dry, with
+   soft "chip" pulse tones, bubbly pops, quick major-key runs and a little sparkle on the good stuff.
+   (All Waltz's own: no sound from any game is copied.) Taps never sound exactly the same twice, and
+   quick taps in a row climb a little scale. Helpers: T tone, N noise, P pluck, B bell, Q chip tone, O pop. */
+let tickTock = 0, combo = 0, comboAt = 0;
+const SCALE = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2];        // a major pentatonic, to climb
+const jit = () => 1 + (Math.random() - .5) * .035;                     // a hair of difference each time
 const SOUNDS = {
-  tap: ({ T, N }) => { N(0, 5200, .3, .006); T(2400, 0, .022, { vol: .07, to: 1500, attack: .001 }); },
-  select: ({ T, N, P }) => { N(0, 4200, .22, .006); T(700, 0, .08, { type: 'square', lp: 2600, vol: .035, to: 1400 }); P(988, 0, .1, .12); P(1480, .05, .09, .2, true); },
-  open: ({ T, P }) => { T(420, 0, .12, { vol: .04, to: 950 }); [784, 988, 1175, 1568].forEach((f, i) => P(f, i * .028, .08, .16, i === 3)); },
-  close: ({ T, P }) => { T(950, 0, .12, { vol: .035, to: 420 }); [1568, 1175, 988, 784].forEach((f, i) => P(f, i * .028, .07, .14, i === 3)); },
-  on: ({ N, P }) => { N(0, 5000, .25, .005); P(1175, 0, .1, .1); P(1760, .05, .1, .22, true); },
-  off: ({ N, P }) => { N(0, 3500, .25, .005); P(1175, 0, .09, .1); P(880, .05, .08, .16); },
-  like: ({ T, B }) => { T(480, 0, .16, { type: 'triangle', vol: .09, to: 1500, glide: .1 }); B(2093, .1, .05, .5); B(2637, .16, .04, .45); B(3136, .22, .035, .4); },
-  success: ({ N, P, B }) => { N(0, 6000, .2, .005); P(1319, 0, .09, .16); B(2637, .08, .11, .9); B(3951, .17, .018, .4); },
-  party: ({ T, N, P, B }) => {
-    [1047, 1319, 1568, 2093].forEach((f, i) => { T(f, i * .07, .09, { type: 'square', lp: 3000, vol: .035 }); P(f, i * .07, .06, .12); });
-    [2093, 2637, 3136].forEach(f => B(f, .3, .045, 1.1, .012)); N(.3, 7000, .1, .45, 10000);
+  tap: ({ N, O }) => {
+    const now = performance.now(); combo = now - comboAt < 380 ? Math.min(combo + 1, SCALE.length - 1) : 0; comboAt = now;
+    const m = SCALE[combo] * jit(); O(900 * m, 0, .085, .04); N(0, 5600, .14, .004);
   },
-  error: ({ T }) => { T(330, 0, .12, { type: 'square', lp: 1300, vol: .06, to: 220 }); T(247, .13, .2, { type: 'square', lp: 1000, vol: .06, to: 150 }); },
-  update: ({ T, P, B }) => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => { T(f, i * .045, .08, { type: 'square', lp: 3200, vol: .03 }); P(f * 2, i * .045, .03, .06); }); B(2093, .29, .08, .8); },
-  tick: ({ N, P }) => { tickTock ^= 1; N(0, tickTock ? 3800 : 5200, .22, .005); P(tickTock ? 1568 : 2093, 0, .035, .04); },
-  screen: ({ T, B }) => { B(1175, 0, .06, .5); T(880, .12, .55, { vol: .05, to: 440, vib: .02 }); B(587, .35, .04, .8); },
-  power: ({ T, N }) => { [1568, 1175, 880, 659, 440].forEach((f, i) => T(f, i * .06, .1, { type: 'square', lp: 2500, vol: .035 })); T(440, .32, .5, { type: 'triangle', vol: .09, to: 55 }); N(.32, 260, .3, .25); },
-  swish: ({ N, P }) => { N(0, 800, .16, .22, 5200); P(1760, .13, .04, .12); },
-  hello: ({ N, P, B }) => { N(0, 5000, .2, .006); [784, 1047, 1319, 1568].forEach((f, i) => P(f, i * .09, .08, .2, true)); B(2093, .38, .07, 1.1, .01); B(2637, .38, .035, 1); },
+  select: ({ Q, O }) => { const m = jit(); O(700 * m, 0, .07, .035); Q(784 * m, .01, .05, { vol: .05 }); Q(1175 * m, .055, .09, { vol: .05, echo: true }); },
+  tab: ({ Q, O }, i = 0) => { const f = 587 * SCALE[[0, 2, 4][i] ?? 0] * jit(); O(f * 1.2, 0, .07, .035); Q(f, .008, .06, { vol: .045, duty: .125 }); },
+  sheet: ({ O, Q }) => { O(520, 0, .09, .07, 1100); Q(1047, .05, .05, { vol: .03, duty: .125 }); },
+  back: ({ O }) => { O(950, 0, .07, .07, 480); },
+  open: ({ Q, O }) => { O(380, 0, .06, .09, 900); [659, 784, 988, 1319].forEach((f, i) => Q(f, .02 + i * .03, .06, { vol: .035, echo: i === 3 })); },
+  close: ({ Q, O }) => { O(900, 0, .05, .09, 380); [1319, 988, 784, 659].forEach((f, i) => Q(f, i * .03, .05, { vol: .03 })); },
+  on: ({ Q, N }) => { N(0, 5000, .14, .004); Q(1319, 0, .045, { vol: .05, duty: .125 }); Q(1976, .045, .08, { vol: .05, duty: .125, echo: true }); },
+  off: ({ Q, N }) => { N(0, 3600, .14, .004); Q(1319, 0, .045, { vol: .045, duty: .125 }); Q(880, .045, .07, { vol: .045, duty: .125 }); },
+  next: ({ Q }) => { Q(880, 0, .05, { vol: .04, to: 1320 }); Q(1760, .05, .05, { vol: .03, duty: .125 }); },
+  prev: ({ Q }) => { Q(1320, 0, .05, { vol: .04, to: 880 }); Q(660, .05, .05, { vol: .03, duty: .125 }); },
+  queue: ({ Q, O }) => { O(800, 0, .06, .03); Q(1568, .02, .04, { vol: .04, duty: .125 }); Q(1568, .09, .07, { vol: .04, duty: .125, echo: true }); },
+  like: ({ T, B, O }) => { O(500, 0, .09, .1, 1300); T(660, .02, .14, { type: 'triangle', vol: .07, to: 1320, glide: .09 }); B(2093, .1, .045, .5); B(2637, .15, .04, .45); B(3136, .2, .035, .45); B(4186, .25, .02, .4); },
+  unlike: ({ O, Q }) => { O(700, 0, .06, .08, 350); Q(523, .04, .08, { vol: .03, to: 440 }); },
+  success: ({ Q, B }) => { [1047, 1319, 1568, 2093].forEach((f, i) => Q(f, i * .04, .07, { vol: .035, duty: .25 })); B(2637, .16, .07, .8); B(3136, .16, .02, .6); },
+  party: ({ Q, B, N }) => {
+    [784, 1047, 1319].forEach((f, i) => Q(f, i * .08, .07, { vol: .04 }));
+    Q(1568, .24, .14, { vol: .04 }); Q(1397, .38, .07, { vol: .035 }); Q(1568, .46, .3, { vol: .04, vib: .015, echo: true });
+    [2093, 2637, 3136].forEach(f => B(f, .46, .035, 1.1, .01)); N(.46, 7000, .08, .45, 10000);
+  },
+  error: ({ Q }) => { Q(294, 0, .1, { vol: .06, duty: .5, to: 262 }); Q(220, .12, .18, { vol: .06, duty: .5, to: 196 }); },
+  update: ({ Q, B }) => { [523, 587, 659, 784, 880, 1047].forEach((f, i) => Q(f, i * .04, .06, { vol: .03, duty: .25 })); B(2093, .26, .07, .8); },
+  tick: ({ O }) => { tickTock ^= 1; O(tickTock ? 1400 : 1800, 0, .05, .02); },
+  screen: ({ Q, B }) => { B(1175, 0, .05, .5); Q(880, .1, .45, { vol: .035, to: 440, vib: .02 }); B(587, .35, .035, .8); },
+  power: ({ Q, T, N }) => { [1568, 1175, 880, 659, 440].forEach((f, i) => Q(f, i * .06, .08, { vol: .035 })); T(440, .32, .5, { type: 'triangle', vol: .08, to: 55 }); N(.32, 260, .25, .25); },
+  swish: ({ N, O }) => { N(0, 800, .14, .2, 5200); O(1400, .13, .05, .04); },
+  hello: ({ Q, B }) => { [784, 1047, 1319, 1568].forEach((f, i) => Q(f, i * .08, .07, { vol: .04, echo: true })); B(2093, .34, .06, 1.1, .01); B(2637, .34, .03, 1); },
 };
 const customSfx = new Map();   // name -> AudioBuffer: your own sounds, from data/sounds on the PC
 let customList = null;
@@ -2510,7 +2625,8 @@ async function loadCustomSfx(force) {
 }
 /* Settings > Sounds: how loud, each sound on or off, and your own sound for any of them
    (imported from the phone and kept on the PC, so every device plays it). */
-const SFX_NAMES = { tap: 'Tap', select: 'Choose a song', open: 'Open the player', close: 'Close the player', on: 'Switch on',
+const SFX_NAMES = { tap: 'Tap', select: 'Choose a song', tab: 'Switch tabs', sheet: 'Menu opens', back: 'Menu closes', open: 'Open the player', close: 'Close the player',
+  next: 'Next song', prev: 'Previous song', queue: 'Add to queue', unlike: 'Unlike a song', on: 'Switch on',
   off: 'Switch off', like: 'Like a song', success: 'Done (updated, cleaned up)', party: 'Celebration', error: 'Something went wrong',
   update: 'Update starts', tick: 'Loading tick', screen: 'PC screen off', power: 'PC shutting down', swish: 'Wrapped: next page', hello: 'Welcome (after logging in)' };
 let sfxPick = '';
@@ -2567,7 +2683,7 @@ const sfxMuted = () => { try { return new Set(JSON.parse(localStorage.getItem('s
 // made it flick on and off. There, sounds play only while music plays (unless you choose otherwise).
 const sfxWithMusic = () => isIOS && localStorage.getItem('sfxAlways') !== '1';
 const musicOn = () => !audio.paused && !silent();
-function sfx(name, preview) {
+function sfx(name, preview, arg) {
   if (!SOUNDS[name] || (!preview && (!sfxOn() || document.hidden || sfxMuted().has(name) || (sfxWithMusic() && !musicOn())))) return;
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
@@ -2576,7 +2692,7 @@ function sfx(name, preview) {
     const t0 = actx.currentTime + .01, out = actx.createGain(); out.gain.value = 1.6 * level; out.connect(actx.destination);
     // a short echo, for sparkle
     const wet = actx.createGain(), dl = actx.createDelay(1), fb = actx.createGain(), lpf = actx.createBiquadFilter();
-    wet.gain.value = .35; dl.delayTime.value = .11; fb.gain.value = .3; lpf.type = 'lowpass'; lpf.frequency.value = 3800;
+    wet.gain.value = .3; dl.delayTime.value = .09; fb.gain.value = .25; lpf.type = 'lowpass'; lpf.frequency.value = 3800;
     wet.connect(dl); dl.connect(lpf); lpf.connect(fb); fb.connect(dl); lpf.connect(out);
     const T = (f, at, dur, { type = 'sine', vol = .1, to = 0, attack = .004, glide = 0, lp = 0, vib = 0, echo = false } = {}) => {
       const o = actx.createOscillator(), g = actx.createGain(), s = t0 + at;
@@ -2603,12 +2719,31 @@ function sfx(name, preview) {
       T(f, at, dur, { vol, attack: .002, echo: true, vib }); T(f * 2.01, at, dur * .5, { vol: vol * .3, attack: .002, echo: true });
       T(f * 3, at, dur * .25, { vol: vol * .12, attack: .002 });
     };
+    const pulses = sfx.pulses || (sfx.pulses = {});
+    const wave = duty => {                       // a "chip" pulse wave, a square of any width
+      if (pulses[duty]) return pulses[duty];
+      const n = 24, re = new Float32Array(n), im = new Float32Array(n);
+      for (let k = 1; k < n; k++) { re[k] = Math.sin(2 * Math.PI * k * duty) / (k * Math.PI); im[k] = (1 - Math.cos(2 * Math.PI * k * duty)) / (k * Math.PI); }
+      return (pulses[duty] = actx.createPeriodicWave(re, im));
+    };
+    const Q = (f, at, dur, { vol = .04, duty = .25, to = 0, vib = 0, echo = false } = {}) => {   // chip tone, softened
+      const o = actx.createOscillator(), g = actx.createGain(), fl = actx.createBiquadFilter(), s = t0 + at;
+      o.setPeriodicWave(wave(duty)); o.frequency.setValueAtTime(f, s); if (to) o.frequency.exponentialRampToValueAtTime(to, s + dur);
+      fl.type = 'lowpass'; fl.frequency.value = 5200;
+      g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + .003); g.gain.setValueAtTime(vol, s + dur * .55); g.gain.exponentialRampToValueAtTime(.0001, s + dur);
+      if (vib) { const l = actx.createOscillator(), d = actx.createGain(); l.frequency.value = 7; d.gain.value = f * vib; l.connect(d).connect(o.frequency); l.start(s); l.stop(s + dur + .03); }
+      o.connect(fl).connect(g).connect(out); if (echo) g.connect(wet);
+      o.start(s); o.stop(s + dur + .03); sfxUntil = Math.max(sfxUntil, s + dur);
+    };
+    const O = (f, at, vol = .08, dur = .04, to = 0) => {   // a bubbly pop: a quick pitch drop (or rise, with to)
+      T(f * (to ? 1 : 1.9), at, dur, { vol, attack: .001, to: to || f, glide: dur * .8 });
+    };
     const own = customSfx.get(name);
     if (own) {   // (your own sounds play at their own loudness, times the slider; never longer than 4 s)
       const src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = level;
       src.buffer = own; src.connect(g).connect(actx.destination); src.start(t0); src.stop(t0 + 4); sfxUntil = Math.max(sfxUntil, t0 + Math.min(4, own.duration));
     }
-    else SOUNDS[name]({ T, N, P, B });
+    else SOUNDS[name]({ T, N, P, B, Q, O }, arg);
     loadCustomSfx();
     // Stop the sound engine the moment the sound (and its echo) is over: while it runs, even silent,
     // iOS counts the app as playing audio and shows it in the Dynamic Island.
@@ -2627,6 +2762,7 @@ document.addEventListener('pointerdown', e => {
   const el = e.target.closest('button, a, .row, .tile, .opt, [data-open], .switch');
   if (!el || e.target.closest('#wrapped, input') || Date.now() - lastTapSfx < 40) return;
   lastTapSfx = Date.now();
+  if (el.matches('.tab')) return sfx('tab', false, ['home', 'search', 'library'].indexOf(el.dataset.tab));
   const sw = el.querySelector?.('.switch');
   if (sw) return sfx(sw.classList.contains('on') ? 'off' : 'on');
   if (el.matches('.row[data-list], .row[data-q], [data-pickme], #bPlay, #mPlay') && !e.target.closest('[data-more], [data-qrm]')) return sfx('select');

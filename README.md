@@ -103,6 +103,12 @@ Then open `http://<that machine>:8765`. Everything Waltz keeps is in the `waltz-
   Move the mouse to turn them back on. (PC case lights: use their own app's "off with display" setting.)
 - **Make it yours:** ⚙ → **Appearance** has accent colors, backgrounds, and Classic or Modern headings.
 - With an empty library, **Play something for me** and **Autoplay** keep similar songs coming.
+- **Learns what you like:** the mixes on Home start from 4 songs by different artists you're into, with
+  recent plays and likes counting most, and a different 4 each day. Skip a song in its first 30 seconds and
+  it counts against it (play it to the end and that's forgiven). Mixes and Autoplay leave out songs you keep
+  skipping, a second upload of the same song, and songs you played in the last few hours, and never put the
+  same artist twice in a row. **New to you** on Home has only songs you've never played. Autoplay keeps
+  going from the last song you didn't skip, so one bad pick doesn't steer the rest.
 - **Song radio** and **Made for you** on Home use YouTube Music's recommendations.
 - The full player shows a frame from the song's official music video behind it.
 - **⚙ on Home** shows storage, downloads everything, has optional auto-cleanup, and removes downloads.
@@ -199,8 +205,12 @@ until you turn it back on.
 
 ## Sounds
 
-Waltz makes small clicks and chimes as you use it (taps, opening the player, likes, ticks while the PC
-updates, a chime when it's done, a power-down when the PC turns off).
+Waltz makes small sounds as you use it, in the style of a game console's menus (all made by Waltz itself as
+you tap, no sound files and nothing copied from any game): bubbly pops when you tap, a little scale that
+climbs when you tap quickly, chip-style blips for tabs, menus, skipping and adding to the queue, a sparkle
+when you like a song, ticks while the PC updates, a chime when it's done, a power-down when the PC turns off.
+Pages, menus and the player slide with a springy, iOS-like motion, and buttons squish when pressed (less of
+it if your phone is set to Reduce Motion).
 Settings > Sounds:
 
 - turn sounds on and off, and set how loud they are
@@ -326,7 +336,7 @@ Waltz's newest version lives at github.com/JustAnAverageUserFromGitty/waltz.
 - Your library is saved on the PC in `data\library.json`, with the last 80 versions in `data\libhist`.
 - **Little space on the PC:** songs are kept on the PC for quicker replays, but never more than 300 MB (about 100
   songs), and none unplayed for 2 days. Album art, lyrics, beats and sheet music go after 14 days unused, and
-  pictures never take more than 40 MB. Every 6 hours Waltz also removes what older versions left behind and
+  pictures never take more than 40 MB (they're saved as WebP, about half the size of JPEG for the same picture). Every 6 hours Waltz also removes what older versions left behind and
   half-finished downloads (and the old log), and says in the log how much it freed. To do it right away, tap
   Settings → Clean up the PC. To change the limits, add e.g.
   `set CACHE_GB=1` (songs), `set WALTZ_IMAGES_MB=20` or `set WALTZ_KEEP_DAYS=30` to `service\env.bat`.
