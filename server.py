@@ -1476,7 +1476,9 @@ def square_thumb(raw):
     from PIL import ImageFilter, ImageEnhance
     im = Image.open(io.BytesIO(raw)).convert("RGB")
     g = im.convert("L")
-    rows = [sum(g.crop((0, y, g.width, y + 1)).getdata()) / g.width for y in range(g.height)]
+    px = g.get_flattened_data() if hasattr(g, "get_flattened_data") else g.getdata()   # (getdata goes away in Pillow 14)
+    px = list(px)
+    rows = [sum(px[y * g.width:(y + 1) * g.width]) / g.width for y in range(g.height)]
     top = next((y for y, v in enumerate(rows) if v > 18), 0)
     bottom = next((y for y in range(len(rows) - 1, -1, -1) if rows[y] > 18), g.height - 1)
     if bottom - top > g.height * 0.4:
