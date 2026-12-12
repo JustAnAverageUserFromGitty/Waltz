@@ -1353,10 +1353,20 @@ function taste() {
   for (const [id, [n, at]] of Object.entries(lib.skips || {})) add(id, -0.8 * n * Math.pow(0.5, (now - at) / (30 * DAY)));
   return { song, artist };
 }
+/* Similar songs (autoplay's), in YouTube's order but nudged by your taste: songs and artists you're
+   into move up (by up to about a third of the list), ones you keep skipping move down (further: a
+   skip says more than a play). Songs new to you have no score and keep their place, so autoplay
+   still finds new music. */
+function byTaste(tracks) {
+  const { song, artist } = taste(), n = tracks.length || 1;
+  const nudge = x => x > 0 ? 0.35 * Math.tanh(x / 3) : 0.6 * Math.tanh(x);
+  return tracks.map((t, i) => ({ t, s: i / n - nudge((song.get(t.id) || 0) + 0.5 * (artist.get(artistOf(t)) || 0)) }))
+    .sort((a, b) => a.s - b.s).map(x => x.t);
+}
 const skippedLots = id => { const k = (lib.skips || {})[id]; return k && k[0] >= 2 && Date.now() - k[1] < 60 * DAY; };
-function noteSkip(t) {     // skipped in the first 30 seconds: it wasn't what you wanted right now
+function noteSkip(t, w = 1) {   // skipped: it wasn't what you wanted right now (in the first 30 s: 1; later, before halfway: ½)
   lib.skips = lib.skips || {}; const k = lib.skips[t.id] || [0, 0];
-  lib.skips[t.id] = [Math.min(k[0] + 1, 5), Date.now()];
+  lib.skips[t.id] = [Math.min(k[0] + w, 5), Date.now()];
   const ids = Object.keys(lib.skips); if (ids.length > 500) ids.sort((x, y) => lib.skips[x][1] - lib.skips[y][1]).slice(0, ids.length - 500).forEach(id => delete lib.skips[id]);
   save();
 }
@@ -1736,7 +1746,7 @@ async function autoplayMore() {
   if (canStream()) {
     try {
       const r = await api('/api/radio/' + seed.id);
-      if (r.ok) more = tidyMix((await r.json()).filter(x => !inQ.has(x.id) && !inQKey.has(songKey(x))), { cap: 2, fresh: 3 * 3600e3 }).slice(0, 15);
+      if (r.ok) more = tidyMix(byTaste((await r.json()).filter(x => !inQ.has(x.id) && !inQKey.has(songKey(x)))), { cap: 2, fresh: 3 * 3600e3 }).slice(0, 15);
     } catch {}
   }
   if (!more.length) more = shuffleArr(downloadedTracks().filter(x => !inQ.has(x.id))).slice(0, 15);   // PC unreachable: use downloads
@@ -1767,8 +1777,10 @@ function skipBroken(t) {
 }
 const skipNow = new Set();   // songs skipped this session
 function skipNext() {        // the ⏭ button (in Waltz or on the lock screen)
-  const t = queue[qi];
-  if (t && !loading && audio.currentTime < 30 && (audio.duration || 0) > 45) { skipNow.add(t.id); noteSkip(t); }
+  const t = queue[qi], c = audio.currentTime, d = audio.duration || 0;
+  if (t && !loading && d > 45 && c < d / 2) {   // in the first 30 s it counts fully; later, before halfway, half as much
+    skipNow.add(t.id); noteSkip(t, c < 30 ? 1 : 0.5);
+  }
   next(false);
 }
 const nextIndex = () => qi < queue.length - 1 ? qi + 1 : repeat === 'all' && queue.length ? 0 : -1;
