@@ -897,7 +897,7 @@ function importYouTube() {
       const d = await r.json();
       if (!r.ok) { btn.disabled = false; sfx('error'); msg.textContent = d.error || "Couldn't import that"; return; }
       if (!d.tracks.length) { btn.disabled = false; msg.textContent = 'That playlist has no songs Waltz can play'; return; }
-      const pl = addImported(d.name, d.tracks); closeSheet(); toast(`Imported ${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'}`); go({ name: 'playlist', id: pl.id });
+      const pl = addImported(d.name, d.tracks); closeSheet(); toast(`Imported ${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'}${d.unavailable ? ` (${d.unavailable} unavailable)` : ''}`); go({ name: 'playlist', id: pl.id });
     } catch (err) { btn.disabled = false; if (err.message !== 'login') msg.textContent = "Can't reach your PC"; }
   };
 }

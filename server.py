@@ -983,6 +983,8 @@ def artist_page(name="", browse=""):
             songs += [t for t in full if t["id"] not in seen]
         except Exception:
             pass
+    if not songs:      # (YouTube Music hides an artist's songs in some places: their videos instead)
+        songs = [norm(t) for t in ((a.get("videos") or {}).get("results") or []) if t.get("videoId")]
     page = {"id": browse, "name": a.get("name") or name, "about": (a.get("description") or "").strip()[:1200],
             "art": big_art(a.get("thumbnails")), "listeners": a.get("monthlyListeners") or "",
             "songs": songs[:40], "albums": shelf(a, "albums", "Album"), "singles": shelf(a, "singles", "Single"),
@@ -1045,7 +1047,8 @@ def import_youtube():
     except Exception:
         return jsonify(error="Couldn't open that playlist (is it public or unlisted?)"), 502
     tracks = [norm(t) for t in pl.get("tracks") or [] if t.get("videoId")]
-    return jsonify(name=(pl.get("title") or "Imported playlist")[:100], tracks=tracks)
+    gone = sum(1 for t in pl.get("tracks") or [] if not t.get("videoId"))     # removed, or not available here
+    return jsonify(name=(pl.get("title") or "Imported playlist")[:100], tracks=tracks, unavailable=gone)
 
 
 def match_song(title, artist, dur=0):
@@ -1055,6 +1058,11 @@ def match_song(title, artist, dur=0):
         return None
     res = [r for r in (yt.search(f"{title} {artist}".strip(), filter="songs", limit=8) or []) if r.get("videoId")]
     want_t, want_a = plain(song_core(title, artist) or title), plain(main_artist(artist))
+    videos = not res
+    if videos:   # not in YouTube Music's song catalog (here): regular videos, but only a close match
+        res = [r for r in (yt.search(f"{title} {artist}".strip(), filter="videos", limit=8) or []) if r.get("videoId")
+               and not re.search(r"slowed|reverb|sped ?up|nightcore|8d audio|karaoke|instrumental|cover|reaction|remix|"
+                                 r"live|1 hour|loop", r.get("title") or "", re.I)]
 
     def score(r):
         n = norm(r)
@@ -1066,6 +1074,12 @@ def match_song(title, artist, dur=0):
             sc += 2 if abs(n["duration"] - dur) <= 3 else 1 if abs(n["duration"] - dur) <= 10 else -1
         return sc
     best = max(res, key=score, default=None)
+    # a video needs the title and the artist (often only in its title: "Artist - Song (Official Video)")
+    if best is not None and videos:
+        n = norm(best)
+        if not (want_a and (want_a in plain(n["artist"]) or want_a in plain(n["title"])) and want_t in plain(n["title"])):
+            return None
+        return n
     return norm(best) if best is not None and score(best) >= 4 else None
 
 
