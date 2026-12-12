@@ -979,6 +979,9 @@ def artist_page(name="", browse=""):
     if more:                                   # the full "Top songs" list, not just the first 5
         try:
             full = [norm(t) for t in (yt.get_playlist(more, limit=40).get("tracks") or []) if t.get("videoId")]
+            # (the artist page's first few songs come without their length: take the full list's copy)
+            by_id = {t["id"]: t for t in full}
+            songs = [by_id.get(t["id"], t) for t in songs]
             seen = {t["id"] for t in songs}
             songs += [t for t in full if t["id"] not in seen]
         except Exception:
@@ -1060,9 +1063,8 @@ def match_song(title, artist, dur=0):
     want_t, want_a = plain(song_core(title, artist) or title), plain(main_artist(artist))
     videos = not res
     if videos:   # not in YouTube Music's song catalog (here): regular videos, but only a close match
-        res = [r for r in (yt.search(f"{title} {artist}".strip(), filter="videos", limit=8) or []) if r.get("videoId")
-               and not re.search(r"slowed|reverb|sped ?up|nightcore|8d audio|karaoke|instrumental|cover|reaction|remix|"
-                                 r"live|1 hour|loop", r.get("title") or "", re.I)]
+        res = [r for r in (yt.search(f"{title} {artist}".strip(), filter="videos", limit=10) or []) if r.get("videoId")
+               and not video_junk(r.get("title") or "", title, artist, norm(r)["artist"])]
 
     def score(r):
         n = norm(r)
@@ -1073,14 +1075,61 @@ def match_song(title, artist, dur=0):
         if dur and n["duration"]:
             sc += 2 if abs(n["duration"] - dur) <= 3 else 1 if abs(n["duration"] - dur) <= 10 else -1
         return sc
+    if videos:
+        # a video needs the title and the artist (often only in its title: "Artist - Song (Official Video)"),
+        # and a length near the song's; the artist's own channel and the song's length win among those
+        def fits(n):
+            if not (want_a and want_t and (want_a in plain(n["artist"]) or want_a in plain(n["title"]))
+                    and want_t in plain(n["title"])):
+                return False
+            if dur and n["duration"] and abs(n["duration"] - dur) > 90:
+                return False
+            if artist_channel(n["artist"], artist):
+                return True
+            # someone else's upload: only a plain "Artist - Song (Official Video)", not "Song | Afro House Remix",
+            # "Song (432Hz)" or "Song - Orchestral Version"
+            core = re.sub(r"\s+(?:feat|ft)\.?\s[^\(\[|–-]*", " ", VIDEO_OFFICIAL.sub(" ", n["title"]), flags=re.I)
+            # (letters of every script count here: "(แปลไทย)" or "مترجمة" is a fan's translation)
+            core = re.sub(r"[\W_]+", " ", core.lower().replace("&", "and")).strip()
+            names = {want_a, plain(artist)}
+            return core in {want_t} | {f"{a} {want_t}" for a in names} | {f"{want_t} {a}" for a in names}
+
+        def vscore(n):
+            sc = 3 if artist_channel(n["artist"], artist) else 0
+            if dur and n["duration"]:
+                off = abs(n["duration"] - dur)
+                sc += 3 if off <= 5 else 2 if off <= 15 else 1 if off <= 40 else 0
+            return sc
+        ok = [n for n in map(norm, res) if fits(n)]
+        return max(ok, key=vscore) if ok else None
     best = max(res, key=score, default=None)
-    # a video needs the title and the artist (often only in its title: "Artist - Song (Official Video)")
-    if best is not None and videos:
-        n = norm(best)
-        if not (want_a and (want_a in plain(n["artist"]) or want_a in plain(n["title"])) and want_t in plain(n["title"])):
-            return None
-        return n
     return norm(best) if best is not None and score(best) >= 4 else None
+
+
+VIDEO_JUNK = re.compile(r"\b(?:slowed|reverb|sped ?up|nightcore|8d audio|karaoke|instrumental|cover|reaction|remix|live|"
+                        r"1 hour|loop|drums?|drumless|play ?along|tutorial|lesson|backing track|bass boosted?|mashup|"
+                        r"acapella|a cappella|vocals only|no vocals|piano version|guitar)\b", re.I)
+VIDEO_OFFICIAL = re.compile(r"[\(\[](?:official|music video|video|audio|lyrics?|lyric video|visuali[sz]er|hd|hq|4k|"
+                            r"remaster|explicit|clean|m/v|mv)[^\)\]]*[\)\]]", re.I)
+VIDEO_FAN = re.compile(r"\b(?:lyrics?|letra|paroles|testo|tradu[cç]|subtitulad|español|vietsub|legendad)", re.I)
+
+
+def video_junk(vtitle, title, artist, uploader):
+    """A video that isn't the song itself (a cover, a slowed version, a drum play-along...), or a fan's
+    lyrics/translation upload. A word the song's own title has ("Despacito - Remix") doesn't count."""
+    want = (title or "").lower()
+    for m in VIDEO_JUNK.finditer(vtitle):
+        if m.group(0).lower() not in want:
+            return True
+    # lyric videos are fine from the artist's own channel, not from someone else's
+    return bool(VIDEO_FAN.search(vtitle)) and not artist_channel(uploader, artist)
+
+
+def artist_channel(uploader, artist):
+    """The artist's own channel: "Mitski", "Mitski - Topic", "MitskiVEVO", "Mitski Official"
+    (not a fan channel that has their name in it, like "ExitMusicAr - Radiohead Argentina")."""
+    u, a = plain(uploader).replace(" ", ""), plain(main_artist(artist)).replace(" ", "")
+    return bool(a) and u in {a, a + "topic", a + "vevo", a + "official", "official" + a, a + "music", "the" + a}
 
 
 @app.post("/api/import/match")
