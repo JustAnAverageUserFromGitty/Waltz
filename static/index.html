@@ -569,9 +569,10 @@ const saved = new Map();          // id -> size in bytes
 const savedMeta = new Map();      // id -> song info + when it was downloaded
 const downloading = new Set();
 const imgURL = new Map();         // key -> object URL
+const loudSaved = new Set();      // songs saved before the PC evened out their loudness (see evenOutSaved)
 async function loadSavedIndex() {
   const keys = await dbKeys('audio');
-  for (const k of keys) { const v = await dbGet('audio', k); if (v) { saved.set(k, v.size); if (v.t) savedMeta.set(k, { ...v.t, at: v.at || 0 }); } }
+  for (const k of keys) { const v = await dbGet('audio', k); if (v) { saved.set(k, v.size); if (v.t) savedMeta.set(k, { ...v.t, at: v.at || 0 }); if (v.fmt === 'aac' && !v.even) loudSaved.add(k); } }
   // one time: free the space used by the music-video stills the player no longer shows
   if (!localStorage.noStills) { for (const k of keys) await dbDel('img', k + ':bg').catch(() => {}); localStorage.noStills = '1'; }
 }
@@ -704,9 +705,10 @@ async function doDownload(t) {
   if (!r.ok) throw new Error('audio');
   const blob = await r.blob();
   if (!wholeFile(r, blob)) throw new Error('audio');      // cut off partway: don't keep half a song
-  const at = Date.now();
-  await dbPut('audio', t.id, { blob, size: blob.size, fmt, t: slim(t), at });
+  const at = Date.now(), even = r.headers.get('X-Waltz-Volume') === 'even';
+  await dbPut('audio', t.id, { blob, size: blob.size, fmt, t: slim(t), at, even });
   saved.set(t.id, blob.size); savedMeta.set(t.id, { ...slim(t), at });
+  if (even) loudSaved.delete(t.id); else if (fmt === 'aac') loudSaved.add(t.id);
   const extras = [];
   if (artFetch(t)) extras.push(api(artFetch(t)).then(r => r.ok && r.blob()).then(b => b && dbPut('img', t.id + ':art', b).then(() => imgURL.delete(t.id + ':art'))).catch(() => {}));
   extras.push(getLyrics(t.id, t).catch(() => {}));
@@ -716,6 +718,38 @@ async function doDownload(t) {
   await localImg(t.id + ':art');
   if (queue[qi]?.id === t.id) showBackdrop(t);
 }
+/* Every song at the same loudness: the PC now saves each song for the iPhone at Apple Music's
+   loudness (YouTube's are mostly far louder). Songs this phone saved before that are fetched again
+   in the background, one at a time while Waltz is open and nothing else is downloading, through
+   the PC's slow lane (so YouTube isn't asked for lots of songs at once). The old copy plays until
+   the new one is in. */
+async function evenOutSaved() {
+  if (evenOutSaved.busy || !loudSaved.size) return;
+  evenOutSaved.busy = true;
+  const pause = ms => new Promise(ok => setTimeout(ok, ms));
+  try {
+    for (const id of [...loudSaved]) {
+      while (dlActive || document.hidden) await pause(5000);
+      if (!canStream()) break;
+      if (!saved.has(id)) { loudSaved.delete(id); continue; }
+      let r;
+      try { r = await api(`/api/audio/${id}?f=aac&next=1`); } catch { break; }
+      if (!r.ok) { await pause(30000); continue; }            // (tried again next time Waltz opens)
+      const said = r.headers.get('X-Waltz-Volume'), even = said === 'even';
+      if (!said) break;           // a PC that hasn't restarted into this version yet: next time
+      const blob = await r.blob(), rec = await dbGet('audio', id);
+      if (rec && saved.has(id) && wholeFile(r, blob)) {
+        // (a song the PC couldn't even out stays as it was, and isn't asked for again)
+        await dbPut('audio', id, even ? { ...rec, blob, size: blob.size, even } : { ...rec, even: 'no' });
+        if (even) saved.set(id, blob.size);
+        loudSaved.delete(id);
+        fetch(`/api/done/${id}`, { method: 'POST' }).catch(() => {});
+      }
+      await pause(4000);
+    }
+  } finally { evenOutSaved.busy = false; }
+}
+setInterval(evenOutSaved, 10 * 60000);
 const waiters = new Map();
 const waitFor = id => new Promise(ok => { if (!downloading.has(id)) return ok(); (waiters.get(id) || waiters.set(id, []).get(id)).push(ok); });
 async function removeDownload(id) { await dbDel('audio', id); await dbDel('lyrics', id).catch(() => {}); await dbDel('img', id + ':art'); await dbDel('img', id + ':bg'); imgURL.delete(id + ':art'); imgURL.delete(id + ':bg'); saved.delete(id); savedMeta.delete(id); refreshMarks(); }
@@ -3277,7 +3311,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   if (!d) return showDownloadsInstead();
   checkUpdate();
   if (!d.authed) return showLogin();
-  await syncLib(); loadMix(); render(); smartDownloads(); checkUpdate();
+  await syncLib(); loadMix(); render(); smartDownloads(); checkUpdate(); setTimeout(evenOutSaved, 30000);
   warmLinks([...lib.recent.slice(0, 5), ...topSongs().slice(0, 4), ...lib.liked.slice(0, 3)]);   // what you'll likely play
 })();
 </script>

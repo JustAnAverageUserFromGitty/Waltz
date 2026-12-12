@@ -165,6 +165,7 @@ def login():
 @app.before_request
 def foreground_request():
     _tl.bg = False                       # (a request thread may have served a background one before)
+    _tl.hurry = False                    # (set by a song asked for to play right now, see fix_m4a)
 
 
 @app.before_request
@@ -2666,10 +2667,12 @@ def is_fragmented(path):
         return False
 
 
-def make_faststart(src, dst):
+def make_faststart(src, dst, tag=None):
     """Copies the AAC audio of `src` into a normal MP4 (index first) at `dst`."""
     import av
     with av.open(str(src)) as i, av.open(str(dst), "w", format="mp4", options={"movflags": "+faststart"}) as o:
+        if tag:
+            o.metadata["comment"] = tag
         a = i.streams.audio[0]
         out = o.add_stream_from_template(a)
         for pkt in i.demux(a):
@@ -2679,9 +2682,185 @@ def make_faststart(src, dst):
             o.mux(pkt)
 
 
+# ---- every song at the same loudness (for the iPhone) ----
+# YouTube keeps songs as loud as they were made: most pop is mastered very loud (around -8 LUFS),
+# and YouTube's own player, like Spotify and Apple Music, turns each one down as it plays. A web app
+# on an iPhone can't change its own volume, so the PC does it instead: it measures the song once
+# (the way loudness is measured for TV and streaming, ITU-R BS.1770) and saves it at Apple Music's
+# loudness. Loud songs are turned down; quiet ones are turned up only as far as they go without
+# distorting. (That needs the sound made again, at a higher bit rate than YouTube's so it sounds the
+# same; it takes a second or two, once per song.)
+LOUD_TARGET = float(os.environ.get("WALTZ_LOUDNESS", -16))   # LUFS (Apple Music's Sound Check: -16)
+EVEN_TAG = "waltz-even"
+_even_seen: dict = {}
+_kweights: dict = {}
+
+
+def _kweight(n, rate):
+    """BS.1770's K-weighting (a high shelf and a low cut) as power weights for an n-point rfft,
+    with Parseval's doubling, so (|X|² · w).sum() is the filtered block's mean square."""
+    import numpy as np
+    if (n, rate) not in _kweights:
+        def resp(b, a, z):
+            return (b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z + a[2] * z * z)
+        z = np.exp(-1j * np.linspace(0, np.pi, n // 2 + 1))
+        h = resp([1.53512485958697, -2.69169618940638, 1.19839281085285], [1.0, -1.69065929318241, 0.73248077421585], z) \
+            * resp([1.0, -2.0, 1.0], [1.0, -1.99004745483398, 0.99007225036621], z)
+        w = np.abs(h) ** 2 * 2
+        w[0] /= 2
+        w[-1] /= 2
+        _kweights[(n, rate)] = w / (n * n)
+    return _kweights[(n, rate)]
+
+
+def loudness(path):
+    """(integrated loudness in LUFS, peak in dBFS) of a song file, or (None, peak) if it's silent."""
+    import av
+    import numpy as np
+    rate, hop = 48000, 4800                      # (the coefficients above are for 48 kHz)
+    w = _kweight(hop, rate)
+    subs, peak, rest = [], 0.0, np.zeros((0, 2), "float32")
+
+    def take(x):
+        nonlocal rest, peak
+        x = np.concatenate([rest, x])
+        k = len(x) // hop
+        if k:
+            blocks = x[:k * hop].reshape(k, hop, 2)
+            peak = max(peak, float(np.abs(blocks).max()))
+            spec = np.abs(np.fft.rfft(blocks, axis=1)) ** 2          # (k, freqs, 2)
+            subs.extend((spec * w[None, :, None]).sum((1, 2)))
+        rest = x[k * hop:]
+
+    with av.open(str(path)) as c:
+        rs = av.AudioResampler(format="flt", layout="stereo", rate=rate)
+        for frame in c.decode(c.streams.audio[0]):
+            for f in rs.resample(frame):
+                take(f.to_ndarray().reshape(-1, 2))
+        for f in rs.resample(None):
+            take(f.to_ndarray().reshape(-1, 2))
+    peak_db = 20 * np.log10(peak + 1e-12)
+    if len(subs) < 4:
+        return None, peak_db
+    s = np.array(subs)
+    blocks = np.convolve(s, np.ones(4) / 4, "valid")            # 400 ms blocks, every 100 ms
+    lufs = -0.691 + 10 * np.log10(blocks + 1e-15)
+    loud = blocks[lufs > -70]                                    # gates: absolute, then relative
+    if not len(loud):
+        return None, peak_db
+    rel = -0.691 + 10 * np.log10(loud.mean()) - 10
+    loud = loud[-0.691 + 10 * np.log10(loud) > rel]
+    return float(-0.691 + 10 * np.log10(loud.mean())), float(peak_db)
+
+
+def make_even(src, dst, gain_db, tag):
+    """The song made again, `gain_db` louder (or quieter), as an AAC MP4 with its index first."""
+    import av
+    import numpy as np
+    g = np.float32(10 ** (gain_db / 20))
+    with av.open(str(src)) as i, av.open(str(dst), "w", format="mp4", options={"movflags": "+faststart"}) as o:
+        o.metadata["comment"] = tag
+        a = i.streams.audio[0]
+        rate = a.codec_context.sample_rate or 44100
+        out = o.add_stream("aac", rate=rate)
+        out.layout = "stereo"
+        out.bit_rate = 192000                     # (YouTube's is 128k: made again, it keeps its sound)
+        rs = av.AudioResampler(format="fltp", layout="stereo", rate=rate)
+
+        def put(frames):
+            for f in frames:
+                x = np.clip(f.to_ndarray() * g, -1, 1).astype("float32")
+                nf = av.AudioFrame.from_ndarray(x, format="fltp", layout="stereo")
+                nf.sample_rate = rate
+                for pkt in out.encode(nf):
+                    o.mux(pkt)
+        for frame in i.decode(a):
+            put(rs.resample(frame))
+        put(rs.resample(None))
+        for pkt in out.encode(None):
+            o.mux(pkt)
+
+
+def is_even(p):
+    """Was this song saved at the even loudness? (Remembered per file and version of it.)"""
+    try:
+        key = (str(p), p.stat().st_mtime)
+    except OSError:
+        return False
+    if key not in _even_seen:
+        try:
+            import av
+            with av.open(str(p)) as c:
+                _even_seen[key] = (c.metadata.get("comment") or "").startswith(EVEN_TAG)
+        except Exception:
+            _even_seen[key] = False
+        if len(_even_seen) > 2000:
+            _even_seen.clear()
+    return _even_seen.get(key, False)
+
+
+def even_out(src, final):
+    """Saves the song at `final` at the even loudness. False if that couldn't be done."""
+    t0 = time.time()
+    packed = final.with_name(final.name + ".fix")
+    try:
+        lufs, peak = loudness(src)
+        gain = 0.0 if lufs is None else LOUD_TARGET - lufs
+        if gain > 0:                               # quieter than the rest: up, but never past -1 dBFS
+            gain = max(0.0, min(gain, -1.0 - peak, 6.0))
+        tag = f"{EVEN_TAG} {LOUD_TARGET:g} LUFS, {gain:+.1f} dB"
+        if abs(gain) < 0.5:                        # already about right: only re-packed, untouched
+            make_faststart(src, packed, tag)
+        else:
+            make_even(src, packed, gain, tag)
+        os.replace(packed, final)
+        if src != final:
+            src.unlink(missing_ok=True)
+        log(f"{final.stem}: volume evened out ({'silent' if lufs is None else f'{lufs:.1f} LUFS'}, "
+            f"{gain:+.1f} dB) in {time.time() - t0:.1f}s")
+        return True
+    except Exception as e:
+        packed.unlink(missing_ok=True)
+        log(f"{final.stem}: couldn't even out its volume ({str(e)[:150]}), playing it as it is")
+        return False
+
+
+EVEN_NOW_MAX = 7 * 60     # longer than this, and wanted right now: played as it is, evened out after
+
+
+def song_length(path):
+    try:
+        import av
+        with av.open(str(path)) as c:
+            return (c.duration or 0) / 1e6
+    except Exception:
+        return 0
+
+
+def even_later(p):
+    """Evens out a song the phone is playing as it is, once the PC can (not while it's being sent)."""
+    def run():
+        for i in range(30):
+            time.sleep(15 if i == 0 else 60)
+            if not p.exists() or is_even(p):
+                return
+            with lock_for("fix" + p.name):
+                if p.exists() and not is_even(p):
+                    even_out(p, p)            # (fails while the file is open: tried again a minute later)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def fix_m4a(src, final):
-    """Puts the song at `final`, re-packed first if it's a fragmented MP4."""
+    """Puts the song at `final`: at the even loudness (iPhone AAC), or else re-packed first if
+    it's a fragmented MP4. (Making a song again takes about a second per minute of music, so a long
+    piece asked for to play right now starts as it is, and is evened out in the background.)"""
     src, final = Path(src), Path(final)
+    later = final.suffix == ".m4a" and getattr(_tl, "hurry", False) and song_length(src) > EVEN_NOW_MAX
+    if final.suffix == ".m4a" and not later and even_out(src, final):
+        return
+    if later:
+        log(f"{final.stem}: a long piece, wanted now: playing it as it is, evening out its volume after")
+        even_later(final)
     if final.suffix == ".m4a" and is_fragmented(src):
         t0 = time.time()
         packed = final.with_name(final.name + ".fix")
@@ -2711,7 +2890,8 @@ def fix_cached_m4a(p):
     if _checked_m4a.get(p) == m:
         return
     with lock_for("fix" + p.name):
-        if _checked_m4a.get(p) != p.stat().st_mtime and is_fragmented(p):
+        # (and songs the PC kept from before the even loudness: evened out now)
+        if _checked_m4a.get(p) != p.stat().st_mtime and (not is_even(p) or is_fragmented(p)):
             try:
                 fix_m4a(p, p)
             except OSError:
@@ -2988,6 +3168,7 @@ def prefetch():
         foreground()
         def job(vid=ids[0]):
             if fmt == "aac":
+                _tl.hurry = True               # (it's about to play: see fix_m4a)
                 return _quiet(download, vid, fmt)
             try:
                 fetch_head(vid, fmt)
@@ -3017,7 +3198,10 @@ def done(vid):
     with lock_for(vid + "opus"), lock_for(vid + "aac"):
         for f in (CACHE / f"{vid}.webm", CACHE / f"{vid}.m4a", IMGS / f"b2_{vid}.webp",
                   IMGS / f"b_{vid}.none", LYRICS / f"{vid}.json"):
-            f.unlink(missing_ok=True)
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                pass        # still being sent or evened out (Windows): the cache tidy-up takes it later
     u = request.args.get("u", "")
     if u and urlparse(u).hostname in IMG_HOSTS:
         art_path(u).unlink(missing_ok=True)
@@ -3050,6 +3234,7 @@ def _audio(vid):
     if not ID_RE.match(vid) or fmt not in FORMATS:
         abort(404)
     p = cached(vid, FORMATS[fmt][1])
+    _tl.hurry = not request.args.get("next")
     if not p and request.args.get("next"):
         _tl.bg = True                    # (looked up signed out, see in_background)
         pace_background(budget=False)    # the phone getting the next song ready: the slow lane
@@ -3105,7 +3290,10 @@ def _audio(vid):
     os.utime(p)
     if request.environ["waltz.how"] == "?":
         request.environ["waltz.how"] = "from the PC's saved copy"
-    return send_file(p, mimetype=FORMATS[fmt][2], conditional=True)
+    resp = send_file(p, mimetype=FORMATS[fmt][2], conditional=True)
+    if p.suffix == ".m4a":       # (the phone then knows whether its saved copy is at the even loudness)
+        resp.headers["X-Waltz-Volume"] = "even" if is_even(p) else "as-is"
+    return resp
 
 
 bg_downloads: set = set()
