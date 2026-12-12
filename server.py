@@ -4920,8 +4920,10 @@ def _check_update(repo):
     if "requirements.txt" in changed:
         import subprocess
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(BASE / "requirements.txt")])
-    # Only the player page changed: phones pick it up on their own, nothing to restart.
-    return any(not c.startswith("static/") and c != "facts.json" for c in changed)
+    # Only the player page changed: phones pick it up on their own, nothing to restart. (Nor for
+    # the instructions and their pictures: README, docs/, GitHub's own settings.)
+    return any(not c.startswith(("static/", "docs/", ".github/")) and c != "facts.json" and not c.endswith(".md")
+               for c in changed)
 
 
 def update_now():

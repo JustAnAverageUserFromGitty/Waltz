@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" width="960" height="700" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <radialGradient id="bg" cx="30%" cy="15%" r="95%"><stop offset="0" stop-color="#2a1f1a"/><stop offset="1" stop-color="#14110f"/></radialGradient>
+    <filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity=".45"/></filter>
+  </defs>
+  <rect width="960" height="700" rx="22" fill="url(#bg)"/>
+  <text x="40" y="52" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="30" fill="#f3ead8">Install on Windows</text>
+  <text x="40" y="80" font-size="15" fill="#a89a86">About 5 minutes. Most of it happens by itself.</text>
+
+  <!-- step cards -->
+  <g font-size="14">
+    <!-- 1 -->
+    <g transform="translate(40 104)">
+      <rect width="430" height="270" rx="16" fill="#1e1915" stroke="#3a2f27"/>
+      <circle cx="34" cy="36" r="17" fill="#c9a45c"/><text x="34" y="42" text-anchor="middle" font-size="17" font-weight="800" fill="#1f1b16">1</text>
+      <text x="62" y="42" font-size="18" font-weight="700" fill="#f3ead8">Download and double-click</text>
+      <g transform="translate(150 78)" filter="url(#sh)">
+        <path d="M0 0h86l34 34v106H0z" fill="#f3ead8"/><path d="M86 0v34h34" fill="#d9ccb3"/>
+        <rect x="16" y="56" width="88" height="34" rx="6" fill="#29221d"/>
+        <text x="60" y="78" text-anchor="middle" font-family="Consolas, monospace" font-size="15" font-weight="700" fill="#c9a45c">.bat</text>
+      </g>
+      <text x="215" y="248" text-anchor="middle" font-size="15" font-weight="700" fill="#f3ead8">Install Waltz.bat</text>
+      <path d="M296 170l26 26m0 0l-8-28m8 28l-28-8" stroke="#c9a45c" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="330" y="226" font-size="13" fill="#c9a45c">double-click</text>
+    </g>
+    <!-- 2 -->
+    <g transform="translate(490 104)">
+      <rect width="430" height="270" rx="16" fill="#1e1915" stroke="#3a2f27"/>
+      <circle cx="34" cy="36" r="17" fill="#c9a45c"/><text x="34" y="42" text-anchor="middle" font-size="17" font-weight="800" fill="#1f1b16">2</text>
+      <text x="62" y="42" font-size="18" font-weight="700" fill="#f3ead8">If Windows warns you</text>
+      <g transform="translate(40 68)" filter="url(#sh)">
+        <rect width="350" height="160" rx="6" fill="#2b3a55"/>
+        <text x="20" y="38" font-size="19" font-weight="600" fill="#fff">Windows protected your PC</text>
+        <text x="20" y="64" font-size="12.5" fill="#d6deeb">This app is from an unknown publisher.</text>
+        <text x="20" y="92" font-size="13" fill="#9cc3ff" text-decoration="underline">More info</text>
+        <rect x="180" y="114" width="150" height="32" rx="3" fill="#3f4f6e" stroke="#c9a45c" stroke-width="3"/>
+        <text x="255" y="135" text-anchor="middle" font-size="13" fill="#fff">Run anyway</text>
+      </g>
+      <text x="215" y="254" text-anchor="middle" font-size="13" fill="#c9a45c">click More info, then Run anyway</text>
+    </g>
+    <!-- 3 -->
+    <g transform="translate(40 392)">
+      <rect width="430" height="270" rx="16" fill="#1e1915" stroke="#3a2f27"/>
+      <circle cx="34" cy="36" r="17" fill="#c9a45c"/><text x="34" y="42" text-anchor="middle" font-size="17" font-weight="800" fill="#1f1b16">3</text>
+      <text x="62" y="42" font-size="18" font-weight="700" fill="#f3ead8">Sign in to Tailscale (free)</text>
+      <g transform="translate(40 66)" filter="url(#sh)">
+        <rect width="350" height="150" rx="8" fill="#f3ead8"/>
+        <rect width="350" height="26" rx="8" fill="#d9ccb3"/><rect y="18" width="350" height="8" fill="#d9ccb3"/>
+        <circle cx="16" cy="13" r="4.5" fill="#b0a184"/><circle cx="30" cy="13" r="4.5" fill="#b0a184"/><circle cx="44" cy="13" r="4.5" fill="#b0a184"/>
+        <text x="175" y="54" text-anchor="middle" font-size="15" font-weight="700" fill="#1f1b16">Sign in with</text>
+        <rect x="30" y="70" width="90" height="30" rx="15" fill="#fff" stroke="#b0a184"/><text x="75" y="90" text-anchor="middle" font-size="12.5" fill="#1f1b16">Google</text>
+        <rect x="130" y="70" width="90" height="30" rx="15" fill="#fff" stroke="#b0a184"/><text x="175" y="90" text-anchor="middle" font-size="12.5" fill="#1f1b16">Microsoft</text>
+        <rect x="230" y="70" width="90" height="30" rx="15" fill="#fff" stroke="#b0a184"/><text x="275" y="90" text-anchor="middle" font-size="12.5" fill="#1f1b16">Apple</text>
+        <rect x="120" y="112" width="110" height="28" rx="6" fill="#1f1b16" stroke="#c9a45c" stroke-width="3"/><text x="175" y="131" text-anchor="middle" font-size="12.5" fill="#f3ead8">Enable</text>
+      </g>
+      <text x="215" y="244" text-anchor="middle" font-size="13" fill="#c9a45c">Ctrl+click the link it shows, sign in,</text>
+      <text x="215" y="262" text-anchor="middle" font-size="13" fill="#c9a45c">then click Enable if a second link appears</text>
+    </g>
+    <!-- 4 -->
+    <g transform="translate(490 392)">
+      <rect width="430" height="270" rx="16" fill="#1e1915" stroke="#3a2f27"/>
+      <circle cx="34" cy="36" r="17" fill="#c9a45c"/><text x="34" y="42" text-anchor="middle" font-size="17" font-weight="800" fill="#1f1b16">4</text>
+      <text x="62" y="42" font-size="18" font-weight="700" fill="#f3ead8">Done: note your address</text>
+      <g transform="translate(30 66)" filter="url(#sh)" font-family="Consolas, 'Courier New', monospace">
+        <rect width="370" height="156" rx="6" fill="#0c0c0c" stroke="#333"/>
+        <text x="16" y="30" font-size="12.5" fill="#cccccc">Waltz is running in the background.</text>
+        <text x="16" y="56" font-size="12.5" fill="#cccccc">Your Waltz address:</text>
+        <text x="16" y="78" font-size="12.5" fill="#e3c88d">https://your-pc.tailXXXX.ts.net</text>
+        <text x="16" y="106" font-size="12.5" fill="#cccccc">Password:</text>
+        <text x="96" y="106" font-size="12.5" fill="#e3c88d">a made-up one, for you</text>
+        <rect x="14" y="62" width="270" height="24" rx="3" fill="none" stroke="#c9a45c" stroke-width="2"/>
+        <text x="16" y="138" font-size="12.5" fill="#7d7d7d">You can close this window.</text>
+      </g>
+      <text x="215" y="250" text-anchor="middle" font-size="13" fill="#c9a45c">also saved in PASSWORD.txt and in Waltz Control</text>
+    </g>
+  </g>
+  <text x="480" y="684" text-anchor="middle" font-size="13" fill="#a89a86">If Windows asks "Do you want to allow this app to make changes?", click Yes. That sets Waltz up to run in the background.</text>
+</svg>

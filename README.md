@@ -4,6 +4,8 @@ Your **iPhone** just runs the app: it says what song it wants, then saves and pl
 Your **PC** does the work: it searches YouTube Music, downloads with yt-dlp, and sends the song back.
 **Tailscale Funnel** connects them, so it works on Wi-Fi or mobile data, anywhere.
 
+![How Waltz works: your iPhone asks your PC for a song through Tailscale Funnel; the PC gets it from YouTube Music and sends it back](docs/how-it-works.svg)
+
 ## Download (free, open source)
 
 **Windows:** download **[Install Waltz.bat](https://github.com/JustAnAverageUserFromGitty/Waltz/releases/latest/download/Install-Waltz.bat)** and double-click it. That's the whole install:
@@ -19,6 +21,8 @@ click the **download** button, "Download raw file", on the right.)
   Tailscale** (a link opens, use Google, Microsoft or Apple) and **turn on Funnel** (click **Enable** if a
   second link appears). Tailscale is free and gives *your* PC its own private web address.
 - At the end the window shows your **address** and **password**. Open the address on your iPhone.
+
+![Install on Windows in 4 steps: download and double-click Install Waltz.bat; if Windows warns you, click More info then Run anyway; sign in to Tailscale and click Enable; note the address and password the window shows](docs/install-windows.svg)
 
 **Mac:** open Terminal and paste:
 
@@ -87,6 +91,9 @@ Then open `http://<that machine>:8765`. Everything Waltz keeps is in the `waltz-
   **1** restart and update, **2** stop, **3** see the log, **4** open the folder, **5** open the player.
 
 ## Put it on your iPhone
+
+![Put it on your iPhone in 3 steps: open your address in Safari, log in with your password, then Share and Add to Home Screen](docs/install-iphone.svg)
+
 1. Open that **https://** address in **Safari**. Wi-Fi or mobile data both work.
 2. Enter your password (it's in `PASSWORD.txt` on the PC).
 3. Tap **Share → Add to Home Screen → Add**, then always open Waltz from that icon.

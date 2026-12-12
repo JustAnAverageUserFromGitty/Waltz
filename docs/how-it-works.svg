@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" width="960" height="330" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <radialGradient id="bg" cx="30%" cy="20%" r="90%"><stop offset="0" stop-color="#2a1f1a"/><stop offset="1" stop-color="#14110f"/></radialGradient>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9a45c"/></marker>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e3c88d"/></marker>
+  </defs>
+  <rect width="960" height="330" rx="22" fill="url(#bg)"/>
+  <text x="40" y="52" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="30" fill="#f3ead8">How Waltz works</text>
+  <text x="40" y="80" font-size="15" fill="#a89a86">Your phone asks, your own PC does the work. No servers in between that belong to anyone else.</text>
+
+  <!-- iPhone -->
+  <g transform="translate(70 112)">
+    <rect width="104" height="188" rx="20" fill="#1e1915" stroke="#c9a45c" stroke-width="3"/>
+    <rect x="38" y="9" width="28" height="7" rx="3.5" fill="#3a2f27"/>
+    <rect x="14" y="30" width="76" height="76" rx="10" fill="#c9a45c"/>
+    <text x="52" y="82" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="44" fill="#1f1b16">W</text>
+    <rect x="14" y="118" width="60" height="7" rx="3.5" fill="#f3ead8"/>
+    <rect x="14" y="132" width="42" height="6" rx="3" fill="#7d6f5e"/>
+    <circle cx="52" cy="162" r="13" fill="#c9a45c"/><path d="M48 155l11 7-11 7z" fill="#1f1b16"/>
+  </g>
+  <text x="122" y="322" text-anchor="middle" font-size="0" fill="none">.</text>
+
+  <!-- Tailscale -->
+  <g transform="translate(330 150)">
+    <path d="M40 92a38 38 0 0 1 4-75 52 52 0 0 1 98-4 40 40 0 0 1 36 79z" fill="#1e1915" stroke="#c9a45c" stroke-width="3"/>
+    <text x="108" y="52" text-anchor="middle" font-size="16" font-weight="700" fill="#f3ead8">Tailscale Funnel</text>
+    <text x="108" y="72" text-anchor="middle" font-size="12.5" fill="#a89a86">your PC's own https address</text>
+  </g>
+
+  <!-- PC -->
+  <g transform="translate(616 128)">
+    <rect width="150" height="104" rx="10" fill="#1e1915" stroke="#c9a45c" stroke-width="3"/>
+    <rect x="12" y="12" width="126" height="80" rx="4" fill="#29221d"/>
+    <text x="75" y="48" text-anchor="middle" font-size="15" font-weight="700" fill="#f3ead8">Your PC</text>
+    <text x="75" y="68" text-anchor="middle" font-size="12" fill="#a89a86">runs Waltz</text>
+    <rect x="62" y="104" width="26" height="18" fill="#3a2f27"/><rect x="40" y="122" width="70" height="8" rx="4" fill="#3a2f27"/>
+  </g>
+
+  <!-- YouTube Music (text only) -->
+  <g transform="translate(818 148)">
+    <circle cx="48" cy="40" r="38" fill="#1e1915" stroke="#c9a45c" stroke-width="3"/>
+    <path d="M40 24l26 16-26 16z" fill="#c9a45c"/>
+    <text x="48" y="104" text-anchor="middle" font-size="13.5" font-weight="700" fill="#f3ead8">YouTube Music</text>
+  </g>
+
+  <!-- arrows: request (top) and song (bottom) -->
+  <path d="M184 168 C 250 150, 290 150, 336 172" fill="none" stroke="#c9a45c" stroke-width="3" marker-end="url(#ar)"/>
+  <path d="M508 176 C 560 160, 584 160, 610 170" fill="none" stroke="#c9a45c" stroke-width="3" marker-end="url(#ar)"/>
+  <path d="M770 168 C 790 160, 806 160, 822 172" fill="none" stroke="#c9a45c" stroke-width="3" marker-end="url(#ar)"/>
+  <text x="258" y="142" text-anchor="middle" font-size="13" fill="#c9a45c">"play this song"</text>
+  <text x="694" y="116" text-anchor="middle" font-size="13" fill="#c9a45c">searches and downloads it</text>
+
+  <path d="M612 222 C 520 290, 300 296, 186 262" fill="none" stroke="#e3c88d" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#ar2)"/>
+  <text x="408" y="304" text-anchor="middle" font-size="13" fill="#e3c88d">the song comes back, on Wi-Fi or mobile data, anywhere</text>
+</svg>
