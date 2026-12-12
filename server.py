@@ -986,13 +986,19 @@ def artist_page(name="", browse=""):
             songs += [t for t in full if t["id"] not in seen]
         except Exception:
             pass
-    if not songs:      # (YouTube Music hides an artist's songs in some places: their videos instead)
+    from_videos = not songs
+    if from_videos:    # (YouTube Music hides an artist's songs in some places: their videos instead)
         songs = [norm(t) for t in ((a.get("videos") or {}).get("results") or []) if t.get("videoId")]
     page = {"id": browse, "name": a.get("name") or name, "about": (a.get("description") or "").strip()[:1200],
             "art": big_art(a.get("thumbnails")), "listeners": a.get("monthlyListeners") or "",
             "songs": songs[:40], "albums": shelf(a, "albums", "Album"), "singles": shelf(a, "singles", "Single"),
             "related": [{"id": r["browseId"], "name": r.get("title") or "", "art": big_art(r.get("thumbnails"))}
                         for r in ((a.get("related") or {}).get("results") or []) if r.get("browseId")][:12]}
+    log(f"artist page: {(name or browse)[:60]!r} -> {page['name'][:60]!r}: {len(page['songs'])} songs"
+        + (" (their videos: YouTube Music hid their songs here)" if from_videos else "")
+        + f", {len(page['albums'])} albums, {len(page['singles'])} singles"
+        + (f", {sum(1 for s in page['songs'] if not s.get('duration'))} songs without a length"
+           if any(not s.get("duration") for s in page["songs"]) else ""))
     if len(artist_cache) > 300:
         artist_cache.clear()
     artist_cache[key] = artist_cache[browse] = (time.time(), page)
@@ -1009,7 +1015,10 @@ def artist():
     try:
         page = artist_page(name, browse)
     except Exception as e:
+        log(f"artist page: {(name or browse)[:60]!r} didn't work: {str(e)[:150]}")
         return jsonify(error=str(e)[:200]), 502
+    if not page:
+        log(f"artist page: no artist found for {name[:60]!r}")
     return jsonify(page) if page else (jsonify(error="not found"), 404)
 
 
@@ -1047,15 +1056,19 @@ def import_youtube():
     pid = pid[2:] if pid.startswith("VL") else pid
     try:
         pl = yt.get_playlist(pid, limit=500)
-    except Exception:
+    except Exception as e:
+        log(f"import: couldn't open the YouTube playlist {pid[:40]}: {str(e)[:150]}")
         return jsonify(error="Couldn't open that playlist (is it public or unlisted?)"), 502
     tracks = [norm(t) for t in pl.get("tracks") or [] if t.get("videoId")]
     gone = sum(1 for t in pl.get("tracks") or [] if not t.get("videoId"))     # removed, or not available here
+    log(f"import: YouTube playlist {(pl.get('title') or '?')[:60]!r}: {len(tracks)} songs"
+        + (f", {gone} unavailable (removed, or hidden here)" if gone else ""))
     return jsonify(name=(pl.get("title") or "Imported playlist")[:100], tracks=tracks, unavailable=gone)
 
 
-def match_song(title, artist, dur=0):
-    """The best YouTube Music song for a title and artist (from another app's playlist), or None."""
+def match_song(title, artist, dur=0, how=None):
+    """The best YouTube Music song for a title and artist (from another app's playlist), or None.
+    (how, a list, gets "video" when the song came from regular videos: not in the song catalog here)"""
     title, artist = str(title or "").strip()[:200], str(artist or "").strip()[:200]
     if not title:
         return None
@@ -1101,6 +1114,8 @@ def match_song(title, artist, dur=0):
                 sc += 3 if off <= 5 else 2 if off <= 15 else 1 if off <= 40 else 0
             return sc
         ok = [n for n in map(norm, res) if fits(n)]
+        if how is not None:
+            how.append("video")
         return max(ok, key=vscore) if ok else None
     best = max(res, key=score, default=None)
     return norm(best) if best is not None and score(best) >= 4 else None
@@ -1142,11 +1157,25 @@ def import_match():
     rows = [r if isinstance(r, dict) else {} for r in rows]
 
     def one(r):
+        how = []
         try:
-            return match_song(r.get("title"), r.get("artist"), float(r.get("duration") or 0))
-        except Exception:
-            return None
-    return jsonify(tracks=list(pool.map(one, rows)))
+            return match_song(r.get("title"), r.get("artist"), float(r.get("duration") or 0), how), how
+        except Exception as e:
+            return None, ["error: " + str(e)[:80]]
+    got = list(pool.map(one, rows))
+    tracks = [m for m, _ in got]
+    if rows:
+        def name(r):
+            return f"{str(r.get('title') or '?')[:50]} / {str(r.get('artist') or '?')[:30]}"
+        videos = [name(r) for r, (m, how) in zip(rows, got) if m and "video" in how]
+        missed = [name(r) + (f" ({how[-1]})" if how and how[-1].startswith("error") else "")
+                  for r, (m, how) in zip(rows, got) if not m]
+        hidden = sum(1 for _, how in got if "video" in how)
+        log(f"import: matched {len(rows) - len(missed)} of {len(rows)} songs"
+            + (f"; {hidden} not in YouTube Music's song catalog here ({len(videos)} found as videos)" if hidden else "")
+            + (f"; as videos: {'; '.join(videos)[:400]}" if videos else "")
+            + (f"; no match: {'; '.join(missed)[:400]}" if missed else ""))
+    return jsonify(tracks=tracks)
 
 
 # ======================= controlling one device from another =======================
@@ -1416,9 +1445,28 @@ def art_path(url):
     return IMGS / ("a3_" + hashlib.sha1(url.encode()).hexdigest() + ".webp")
 
 
+def save_pic(path, data):
+    """Save a picture whole or not at all: written under a name of its own, then put in place in one
+    step. (Writing straight into it let a second request for the same cover wipe it while the first
+    was still sending it: the phone got an empty picture and kept it for 30 days.)"""
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_bytes(data)
+    try:
+        os.replace(tmp, path)
+    except OSError:          # Windows: the picture is being sent right now (by a request that made it too)
+        tmp.unlink(missing_ok=True)
+        if not path.exists():
+            raise
+
+
 def img_response(path):
-    return send_file(path, mimetype="image/webp" if path.suffix == ".webp" else "image/jpeg",
-                     max_age=60 * 60 * 24 * 30)
+    kind = "image/webp" if path.suffix == ".webp" else "image/jpeg"
+    for _ in range(10):    # (Windows won't open a picture in the instant save_pic puts it in place)
+        try:
+            return send_file(path, mimetype=kind, max_age=60 * 60 * 24 * 30)
+        except PermissionError:
+            time.sleep(0.03)
+    return send_file(path, mimetype=kind, max_age=60 * 60 * 24 * 30)
 
 
 def square_thumb(raw):
@@ -1452,7 +1500,7 @@ def art():
             raw = fetch(url)
             if urlparse(url).hostname == "i.ytimg.com":   # a video thumbnail: show all of it, as a square cover
                 raw = square_thumb(raw)
-            path.write_bytes(compress(raw, 544, 80))
+            save_pic(path, compress(raw, 544, 80))
         except Exception:
             abort(502)
     return img_response(path)
@@ -1479,7 +1527,7 @@ def backdrop(vid):
                     except Exception:
                         raw = None
             if raw:
-                path.write_bytes(compress(raw, 960, 70))
+                save_pic(path, compress(raw, 960, 70))
             else:
                 none.touch()
     if none.exists():
