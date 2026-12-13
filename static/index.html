@@ -2587,7 +2587,7 @@ function editAbout(t, d, draw) {
     try {
       const r = await api('/api/about/' + t.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error();
-      const dd = await fetchAbout(t, true); sfx('success'); toast('Saved'); back(dd);
+      aboutData.clear(); const dd = await fetchAbout(t, true); sfx('success'); toast('Saved');   // (other versions of the song show it now too) back(dd);
       if (queue[qi]?.id === t.id) feelChip();
     } catch (e) { btn.disabled = false; btn.textContent = 'Save'; if (e.message !== 'login') { sfx('error'); toast("Couldn't reach your PC"); } }
   };

@@ -41,8 +41,9 @@ FORMS = re.compile(r"\b(sonata|sonatina|prelude|fugue|nocturne|etude|étude|mazu
 
 def plain(s):
     """Lower case, no accents, no fancy quotes: "Für Élise" -> "fur elise"."""
-    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9#.,\- ]+", " ", s.replace("’", "'"))
+    s = (s or "").replace("’", "'").replace("‘", "'")     # (first: "Verdi’s" must stay "verdi's", not "verdis")
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9#.,\- ]+", " ", s)
 
 
 def _words(s):

@@ -3694,14 +3694,69 @@ def shared_songs():
         return _shared
 
 
+# Another version of a song is often named a little differently: "Imposter Syndrome | Audiotree Live",
+# "Sidney Gish- Imposter Syndrome (Slowed Down)" uploaded by someone else, "The Weeknd "Blinding Lights"",
+# "@TheWeeknd". Its facts are found anyway: a saved song whose name is a whole part of the title (split at
+# | // - : quotes and brackets) and whose artist is in the title or the uploader's name. ("Love Story" is
+# not the song "Love": the part must be the name and nothing more.) Classical music: every word of the
+# piece's name, composer included, whoever plays it.
+TITLE_PARTS = re.compile(r"\s*(?:\||//|\s-|-\s|–|—|:|『|』|「|」|【|】|[()\[\]{}\"“”«»⭒•·~]|\s/\s)\s*")
+TEMPO_CHANGED = re.compile(r"\b(?:slowed|sped[ -]?up|speed[ -]?up|nightcore|daycore|reverb|8d|\d+ ?hz|half[ -]?time|"
+                           r"double[ -]?time|live|unplugged|remix|mashup|cover|covered|acoustic|piano version|instrumental|"
+                           r"karaoke|bass boosted?|chopped|screwed|phonk|jumpstyle|extended|edit|tiktok version|"
+                           r"\d+ (?:minutes?|hours?)|loop(?:ed)?|orchestral|lofi|lo-fi)\b", re.I)
+
+
+def tempo_changed(title):
+    """A version with a tempo or key of its own: sped up, slowed, live, a remix or a cover..."""
+    return bool(TEMPO_CHANGED.search(title or ""))
+
+
+def find_named(entries, title, artist):
+    """entries (song key -> {"title", "artist", ...}): this song's own entry, whatever this version of
+    it is called. Gives (key, entry), or (None, None)."""
+    key = song_key(title, artist)
+    if key in entries:
+        return key, entries[key]
+    text = plain(f"{title} {artist}")
+    if not text:
+        return None, None
+    words, squashed = set(text.split()), text.replace(" ", "")
+    parts = {plain(x) for x in TITLE_PARTS.split(title or "")} | {plain(title)}
+    import classical
+    best, best_len = None, 0
+    for k, e in entries.items():
+        if not isinstance(e, dict) or not e.get("title"):
+            continue
+        name, who = plain(song_core(e["title"], e.get("artist"))), plain(main_artist(e.get("artist"))).replace(" ", "")
+        if not name:
+            continue
+        hit = False
+        if who and who in squashed:
+            # the part may also say who's singing: "Sidney Gish Imposter Syndrome", "... by Sidney Gish"
+            for part in parts:
+                rest = part.replace(" ", "").replace(who, "", 1) if who in part.replace(" ", "") else None
+                if part == name or (rest is not None and re.sub(r"^by|by$", "", rest) == name.replace(" ", "")):
+                    hit = True
+                    break
+        if not hit and classical.is_classical(e["title"], e.get("artist") or ""):
+            need = set(plain(e["title"]).split()) - {"s", "the", "a", "in", "of"}
+            hit = len(need) >= 2 and need <= words
+        if hit and len(name) > best_len:
+            best, best_len = k, len(name)
+    return (best, entries[best]) if best else (None, None)
+
+
 def shared_for(vid, title="", artist=""):
     """facts.json's entry for this song: the facts, trends and vibe of the song (found by name, so any
     upload of it), with the tempo and key only if they were given for this very upload (or for none)."""
     sh = shared_songs()
     out = {}
-    named = sh["by_name"].get(song_key(title, artist)) if title else None
+    named = find_named(sh["by_name"], title, artist)[1] if title else None
     if named:
-        out.update({k: v for k, v in named.items() if k in NOTE_KEYS or not named.get("id") or named["id"] == vid})
+        # (tempo and key given for the song, not one upload: for every version that isn't changed)
+        out.update({k: v for k, v in named.items() if k in NOTE_KEYS or named.get("id") == vid
+                    or (not named.get("id") and not tempo_changed(title))})
     exact = sh["by_id"].get(vid)
     if exact:
         out.update(exact)
@@ -3709,8 +3764,9 @@ def shared_for(vid, title="", artist=""):
 
 
 # Your own facts, trends, vibe and hidden Wikipedia lines belong to the song, not to one upload of it:
-# kept by its name and artist (data/songnotes.json), so every version of it shows them. Tempo and key
-# stay with the upload you changed (a sped-up or live version has its own).
+# kept by its name and artist (data/songnotes.json), so every version of it shows them. So do tempo and
+# key, for every version that isn't changed: a sped-up, slowed or live version, a remix or a cover has
+# its own (kept with that upload).
 NOTES_FILE = DATA / "songnotes.json"
 NOTE_KEYS = ("vibe", "facts", "trends", "hide", "private")
 notes_lock = threading.Lock()
@@ -3750,8 +3806,18 @@ def notes():
                             if m.get(k) and not n.get(k):
                                 n[k] = m[k]
                         moved.append(vid)
+            # (before 3.21 tempo and key stayed with one upload: an unchanged one's go to the song)
+            for vid, i in list(INFO.items()):
+                m, name = i.get("mine") or {}, i.get("name") or []
+                if len(name) >= 2 and name[0] and (m.get("bpm") or m.get("key")) and not tempo_changed(name[0]):
+                    k, n = find_named(_notes["songs"], *name[:2])
+                    n = _notes["songs"].setdefault(k or song_key(*name[:2]), n or {"title": name[0], "artist": name[1]})
+                    if not (n.get("bpm") or n.get("key")):
+                        n.update({f: m[f] for f in ("bpm", "key") if m.get(f)})
+                        moved.append(None)
             for vid in moved:
-                info_set(vid, mine={k: v for k, v in INFO[vid]["mine"].items() if k not in NOTE_KEYS})
+                if vid:
+                    info_set(vid, mine={k: v for k, v in INFO[vid]["mine"].items() if k not in NOTE_KEYS})
             if moved:
                 _notes_save()
         return _notes["songs"]
@@ -3764,19 +3830,34 @@ def _notes_save():
 
 
 def note_for(title, artist):
+    """Your notes for this song, from any version of it. Its tempo and key only for an unchanged version."""
     if not title:
         return {}
     songs = notes()
     with notes_lock:
-        return dict(songs.get(song_key(title, artist)) or {})
+        n = dict(find_named(songs, title, artist)[1] or {})
+    if tempo_changed(title):
+        n.pop("bpm", None)
+        n.pop("key", None)
+    return n
 
 
 def note_set(title, artist, note):
-    key = song_key(title, artist)
     songs = notes()
     with notes_lock:
-        if any(note.get(k) for k in NOTE_KEYS):
-            songs[key] = {"title": title, "artist": artist, **{k: note[k] for k in NOTE_KEYS if note.get(k)}}
+        key, had = find_named(songs, title, artist)
+        had = had or {}
+        if not key:
+            key = song_key(title, artist)
+        keep = {k: note[k] for k in NOTE_KEYS if note.get(k)}
+        # tempo and key: from an unchanged version they're the song's; a changed one keeps the song's as they were
+        for k in ("bpm", "key"):
+            v = had.get(k) if tempo_changed(title) else note.get(k)
+            if v:
+                keep[k] = v
+        if keep:
+            # (the entry keeps the song's own name when it was found through another version of it)
+            songs[key] = {"title": had.get("title") or title, "artist": had.get("artist") or artist, **keep}
         else:
             songs.pop(key, None)
         _notes_save()
@@ -4025,8 +4106,12 @@ def about_song(vid):
     stale = ("wiki" in have and have["wiki"] is None and time.time() - (have.get("wiki_at") or 0) > 30 * 86400)\
         or (have.get("wiki") and have["wiki"].get("kind") == "song" and "trends" not in have["wiki"])
     shared = shared_for(vid, title, artist)
+    note = note_for(title, artist)
     mine = {**{k: v for k, v in (have.get("mine") or {}).items() if k not in NOTE_KEYS},
-            **{k: v for k, v in note_for(title, artist).items() if k in NOTE_KEYS}}
+            **{k: v for k, v in note.items() if k in NOTE_KEYS}}
+    for k in ("bpm", "key"):                 # (the song's, for an unchanged version: note_for leaves changed ones out)
+        if note.get(k):
+            mine[k] = note[k]
     have["mine"] = mine
     view = info_view(have, shared)
     if view.get("bpm"):
@@ -4077,7 +4162,8 @@ def edit_song_info(vid):
     title, artist = text(d.get("title"), 200), text(d.get("artist"), 200)
     if title:                                   # the song's own: for every upload of it
         note_set(title, artist, mine)
-        mine = {k: v for k, v in mine.items() if k not in NOTE_KEYS}
+        # (tempo and key too, unless this version is changed: sped up, live, a remix... keeps its own here)
+        mine = {k: v for k, v in mine.items() if k not in NOTE_KEYS and (tempo_changed(title) or k not in ("bpm", "key"))}
     info_set(vid, mine=mine, name=[title, artist])
     return jsonify(ok=True)
 
