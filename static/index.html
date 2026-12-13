@@ -122,7 +122,7 @@ html.buffering #mTitle::after,html.buffering #tCur::after{content:' · loading';
 #full:not(.noBg) #fArt{visibility:hidden}
 #fGlow{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(105% 62% at 50% 36%,var(--accent),transparent 72%);mix-blend-mode:screen}
 #fFlash{position:absolute;inset:0;pointer-events:none;opacity:0;background:#fff;z-index:3;mix-blend-mode:overlay}
-#fArt,#mArt{will-change:transform}
+#fArt,#mArt{will-change:transform,scale,translate}
 .frow{display:flex;align-items:center;gap:12px}
 .frow .meta .t{font-size:22px;font-weight:700}
 .frow .meta .a{font-size:15px;color:#ddd}
@@ -2262,7 +2262,7 @@ let pulseRun = false, kick = 0, flash = 0, shake = 0, tick = 0, tp = 0, lastTick
 async function getPulse(id) {
   if (pulses.has(id) || !canStream()) return;
   pulses.set(id, 'wait');
-  for (let i = 0; i < 20 && queue[qi]?.id === id; i++) {
+  for (let i = 0; i < 150 && queue[qi]?.id === id; i++) {   // (up to 10 minutes, while this song plays)
     try {
       const r = await api('/api/pulse/' + id + '?v=4&f=' + fmt);
       if (r.status === 200) { const d = await r.json(); pulses.set(id, d.e?.length ? d : null); hp = 0; lastIdx = -1; return pulseWake(); }
@@ -2274,10 +2274,12 @@ async function getPulse(id) {
 const pulseActive = () => beatsOn() && !document.hidden && !audio.paused && $('#full').classList.contains('open');
 function pulseWake() {
   const t = queue[qi]; if (t && beatsOn()) { getPulse(t.id); getNotes(t.id); }
+  // (if the phone froze the loop, in the background or on the lock screen, it never noticed it stopped: start it again)
+  if (pulseRun && performance.now() - lastT > 1500) pulseRun = false;
   if (!pulseRun && pulseActive()) { pulseRun = true; lastT = performance.now(); requestAnimationFrame(pulseTick); }
   if (!pulseActive()) pulseRest();
 }
-function pulseRest() { $('#fArt').style.transform = $('#mArt').style.transform = ''; $('#fGlow').style.opacity = $('#fFlash').style.opacity = 0; kick = flash = shake = tick = 0; }
+function pulseRest() { for (const a of [$('#fArt'), $('#mArt')]) a.style.scale = a.style.translate = ''; $('#fGlow').style.opacity = $('#fFlash').style.opacity = 0; kick = flash = shake = tick = 0; }
 function pulseTick(now) {
   if (!pulseActive()) { pulseRun = false; return pulseRest(); }
   requestAnimationFrame(pulseTick);
@@ -2292,7 +2294,7 @@ function pulseTick(now) {
       const find = list => { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m][0] < idx) lo = m + 1; else hi = m; } return lo; };
       hp = find(d.h); tp = find(d.t || []); ap = find(d.a || []);
     }
-    const nd = noteData.get(queue[qi]?.id), scored = !!nd && nd.classical !== false;   // classical: no bass punches, only aggressive moments
+    const nd = noteData.get(queue[qi]?.id), scored = !!nd && !nd.wait && nd.classical !== false;   // classical: no bass punches, only aggressive moments
     while (hp < d.h.length && d.h[hp][0] <= idx) {
       const [at, st] = d.h[hp++], s = st / 99;
       if (idx - at > 2 || scored) continue;          // too late to show
@@ -2316,13 +2318,15 @@ function pulseTick(now) {
     lastIdx = idx;
   }
   const sx = shake * (Math.random() - 0.5) * 6, sy = shake * (Math.random() - 0.5) * 6;
-  $('#fArt').style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${(1 + 0.02 * env + 0.035 * kick + 0.006 * tick).toFixed(4)})`;
-  $('#mArt').style.transform = `scale(${(1 + 0.05 * kick).toFixed(3)})`;
+  $('#fArt').style.translate = `${sx.toFixed(1)}px ${sy.toFixed(1)}px`;
+  $('#fArt').style.scale = (1 + 0.02 * env + 0.035 * kick + 0.006 * tick).toFixed(4);
+  $('#mArt').style.scale = (1 + 0.05 * kick).toFixed(3);
   $('#fGlow').style.opacity = (0.06 + 0.12 * env + 0.12 * kick + 0.05 * tick).toFixed(3);   // (the glow behind: a soft lift on hits, not a flash)
   $('#fFlash').style.opacity = Math.min(0.14, flash).toFixed(3);
 }
 audio.addEventListener('playing', pulseWake); audio.addEventListener('pause', pulseWake);
 document.addEventListener('visibilitychange', pulseWake);
+setInterval(pulseWake, 3000);   // (and keeps asking for this song's beats if they weren't ready)
 new MutationObserver(pulseWake).observe($('#full'), { attributes: true, attributeFilter: ['class'] });
 /* ---- sheet music (classical) ----
    For a classical piece, the PC gets its printed sheet music (from the free Mutopia library, or the
