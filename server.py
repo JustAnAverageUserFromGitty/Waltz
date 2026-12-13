@@ -195,10 +195,40 @@ def require_login():
         return jsonify(error="login"), 401
 
 
+# Grilled cheese mode (see the player page): on for every device until you restart Waltz yourself
+# (Waltz Control, Restart). Updates, the nightly restart and the PC's own restarts don't end it.
+RESTART_FILE, CHEESE_FILE = DATA / "restart_id.txt", DATA / "cheese.json"
+if not RESTART_FILE.exists():
+    RESTART_FILE.write_text(secrets.token_hex(8), "utf-8")
+RESTART_ID = RESTART_FILE.read_text("utf-8").strip()
+
+
+def cheese_now():
+    try:
+        c = json.loads(CHEESE_FILE.read_text("utf-8"))
+        return c if c.get("restart") == RESTART_ID and c.get("id") else None
+    except (OSError, ValueError):
+        return None
+
+
 @app.get("/api/ping")
 def ping():
     authed = hmac.compare_digest(request.cookies.get("tunes", ""), TOKEN)
-    return jsonify(ok=True, authed=authed)
+    c = cheese_now() if authed else None
+    return jsonify(ok=True, authed=authed, cheese=c and {k: c.get(k, "") for k in ("id", "title", "artist", "art")})
+
+
+@app.post("/api/cheese")
+def cheese_on():
+    d = request.get_json(silent=True) or {}
+    vid = str(d.get("id") or "")
+    if not ID_RE.match(vid):
+        abort(400)
+    if not cheese_now():
+        text = lambda v: str(v or "")[:300]
+        CHEESE_FILE.write_text(json.dumps({"id": vid, "title": text(d.get("title")), "artist": text(d.get("artist")),
+                                           "art": text(d.get("art")), "restart": RESTART_ID}), "utf-8")
+    return jsonify(ok=True)
 
 
 # ======================= library backup =======================
@@ -4987,6 +5017,7 @@ def control_restart():
     """Only the PC itself can do this: it needs the key stored in data/control.key."""
     if not hmac.compare_digest(request.headers.get("X-Tunes-Key", ""), CONTROL_KEY):
         abort(403)
+    RESTART_FILE.write_text(secrets.token_hex(8), "utf-8")   # (you restarted it: grilled cheese mode ends)
     threading.Timer(0.5, lambda: os._exit(0)).start()   # the service starts it again, updated
     return jsonify(ok=True)
 

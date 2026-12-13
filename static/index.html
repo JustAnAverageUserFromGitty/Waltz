@@ -452,6 +452,10 @@ body.sway #main{animation:sway 1.3s ease-in-out 3}
 .remote .iconbtn svg{width:22px;height:22px}
 .remote .bar{height:3px;border-radius:2px;background:var(--line);margin-top:6px;overflow:hidden}.remote .bar i{display:block;height:100%;background:var(--accent)}
 @media (prefers-reduced-motion:reduce){#main.enter>*,#sheet.open>*,#mini.show,#fArt.bump{animation:none}#full,#sheet{transition-duration:.2s}}
+/* grilled cheese mode: the song's cover tiled behind everything */
+html.cheese body,html.cheese #full,html.cheese #login,html.cheese #listen{background:linear-gradient(#000a,#000c),var(--cheese) center/160px repeat fixed!important}
+html.cheese #fBg,html.cheese #fShade{display:none}
+html.cheese #tabs,html.cheese #mini,html.cheese #sheet{background:linear-gradient(#000b,#000d),var(--cheese) center/120px repeat!important}
 </style>
 </head>
 <body>
@@ -583,8 +587,9 @@ async function localImg(key) {
   imgURL.set(key, u); return u;
 }
 // Video thumbnails (wide) go through the PC, which makes them square without cutting them off.
-const artURL = t => !t.art ? '' : /\/\/i\.ytimg\.com\//.test(t.art) ? '/api/art?u=' + encodeURIComponent(t.art) : t.art;
-const artSrc = t => imgURL.get(t.id + ':art') || artURL(t);
+const artURLOwn = t => !t.art ? '' : /\/\/i\.ytimg\.com\//.test(t.art) ? '/api/art?u=' + encodeURIComponent(t.art) : t.art;
+const artURL = t => cheese ? cheese.art : artURLOwn(t);               // (grilled cheese mode: every cover is the sandwich)
+const artSrc = t => cheese ? cheese.art : imgURL.get(t.id + ':art') || artURLOwn(t);
 const artFetch = t => t.art ? '/api/art?u=' + encodeURIComponent(t.art) : null;
 
 /* ================= audio format ================= */
@@ -1217,6 +1222,7 @@ function render() {
           <div class="seg"><button class="${theme().font !== 'modern' ? 'on' : ''}" data-theme="font:classic" style="font-family:var(--classic);font-style:italic">Classic</button><button class="${theme().font === 'modern' ? 'on' : ''}" data-theme="font:modern" style="font-family:var(--sans);font-weight:700">Modern</button></div></div></div>
       <h2>Just for fun</h2>
       <div class="set"><button class="item" data-sfx><span>Sounds<br><span class="muted" style="font-size:12px">${sfxOn() ? 'On' : 'Off'} · Little clicks and chimes as you use Waltz. How loud, which ones, or your own sounds</span></span><span class="muted">›</span></button></div>
+      <div class="set"><button class="item" data-cheese><span>Grilled cheese mode 🧀<br><span class="muted" style="font-size:12px">${cheese ? 'On, on every device. The only way out: restart Waltz on the PC (Waltz Control, option 1)' : 'Every cover, background and sound becomes “grilled cheese obama sandwich”, on every device. Updates don’t end it: only restarting Waltz does. Playing the song turns it on too'}</span></span><i class="switch ${cheese ? 'on' : ''}"></i></button></div>
       <div class="set"><button class="item" data-sharefacts><span>Share your fun facts<br><span class="muted" style="font-size:12px">Everyone using your Waltz gets the facts, trends and vibes you add, shared in batches</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
@@ -1481,6 +1487,7 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-pcmenu]')) return pcMenu();
   if (t.closest('[data-sfx]')) return soundsSheet();
   if (t.closest('[data-sharefacts]')) return shareFactsSheet();
+  if (t.closest('[data-cheese]')) return cheese ? toast('🧀 No escape: only restarting Waltz on the PC ends it') : cheeseFind();
   if (t.closest('[data-screenoff]')) return pcScreenOff();
   if (t.closest('[data-tidy]')) return pcTidy();
   if (t.closest('[data-discord]')) { localStorage.setItem('discord', discordOn() ? '0' : '1'); tellDiscord(true); toast(discordOn() ? 'Discord shows what you play (while it is open on your PC)' : 'Discord no longer shows what you play'); return render(); }
@@ -1664,8 +1671,85 @@ audio.addEventListener('playing', () => {
   const ms = Math.round(performance.now() - tapT); tapT = 0;
   api('/api/started', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id, ms, how: [tapHow, ...tapSteps].join(', ') }) }).catch(() => {});
 });
+/* ================= grilled cheese mode =================
+   Play a song called "grilled cheese obama sandwich" (or turn it on in Settings > Just for fun) and
+   everything is that song: every cover and background is its cover, every sound a tiny piece of the song
+   itself (typing: quick blips of it, like a game's talking text). On every device, and it stays through
+   updates: only restarting Waltz yourself ends it (Waltz Control on the PC, Restart). It uses only the
+   song as you'd play it anyway, from YouTube Music: nothing of it comes with Waltz. */
+const isCheese = t => /gril+ed\s*cheese/i.test(t?.title || '') && /obama/i.test(`${t?.title || ''} ${t?.artist || ''}`);
+var cheese = null;            // { id, title, artist, art } while it's on; .buf: the song's sound, once ready
+try { cheese = JSON.parse(localStorage.getItem('cheese') || 'null'); } catch {}
+function cheeseLook() {
+  document.documentElement.classList.toggle('cheese', !!cheese);
+  if (cheese) document.documentElement.style.setProperty('--cheese', `url("${cheese.art}")`);
+}
+cheeseLook();                   // (right away: no flash of the normal look when the app opens)
+async function cheeseOn(t, fromPC) {
+  if (cheese?.id === t.id) return cheeseSound();
+  let art = artURLOwn(t);
+  try {     // kept as a picture of its own, so it shows offline and after the app reopens too
+    const b = await (await fetch(imgURL.get(t.id + ':art') || await localImg(t.id + ':art') || artFetch(t) || art)).blob();
+    art = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b); });
+  } catch {}
+  const was = !!cheese;
+  cheese = { id: t.id, title: t.title, artist: t.artist, art };
+  try { localStorage.setItem('cheese', JSON.stringify(cheese)); } catch {}
+  if (!fromPC) api('/api/cheese', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id, title: t.title, artist: t.artist, art: t.art || '' }) }).catch(() => {});
+  cheeseLook(); render(); if (queue[qi]) showBackdrop(queue[qi]);
+  if (!was) toast('🧀 Grilled cheese mode. Only restarting Waltz ends it');
+  cheeseSound();
+}
+function cheeseOff() {
+  cheese = null; localStorage.removeItem('cheese'); cheeseLook(); render(); if (queue[qi]) showBackdrop(queue[qi]);
+  toast('Waltz restarted: back to normal');
+}
+async function cheeseSound() {        // the song's sound, for the sound effects
+  if (!cheese || cheese.buf || cheeseSound.busy) return; cheeseSound.busy = true;
+  try {
+    const rec = saved.has(cheese.id) && await dbGet('audio', cheese.id);
+    const raw = rec ? await rec.blob.arrayBuffer() : canStream() ? await (await api(`/api/audio/${cheese.id}?f=${fmt}&next=1`)).arrayBuffer() : null;
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const buf = raw && await actx.decodeAudioData(raw);
+    if (buf && cheese) cheese.buf = buf;
+  } catch {} finally { cheeseSound.busy = false; }
+}
+async function cheeseFind() {          // Settings: find the song to use
+  if (!canStream()) return toast("Can't reach your PC");
+  const playing = queue[qi]; if (isCheese(playing)) return cheeseOn(playing);
+  toast('Making a sandwich…');
+  try {
+    const list = await (await api('/api/search?q=' + encodeURIComponent('grilled cheese obama sandwich'))).json();
+    const t = (Array.isArray(list) ? list : []).find(isCheese);
+    if (!t) return toast("Couldn't find the song");
+    cheeseOn(t);
+  } catch (e) { if (e.message !== 'login') toast("Couldn't reach your PC"); }
+}
+// Each sound: its own short piece of the song (always the same piece for the same sound)
+const CHEESE_LEN = { type: .07, erase: .06, tap: .12, tick: .1, tab: .2, back: .2, sheet: .25, select: .3, queue: .3, next: .35, prev: .35, on: .3, off: .3, unlike: .3 };
+function cheeseBlip(name, level, t0) {
+  const b = cheese.buf; let h = 7; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const len = Math.min(CHEESE_LEN[name] || .8, b.duration), d = b.duration;
+  const at = Math.max(0, d * .05 + (h % 1000) / 1000 * (d * .9 - len));
+  const src = actx.createBufferSource(), g = actx.createGain(), v = .8 * level;
+  src.buffer = b;
+  if (name === 'type' || name === 'erase') src.playbackRate.value = (name === 'erase' ? .82 : 1) * (.93 + Math.random() * .14);
+  g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(v, t0 + .006);
+  g.gain.setValueAtTime(v, t0 + len * .7); g.gain.exponentialRampToValueAtTime(.0001, t0 + len);
+  src.connect(g).connect(actx.destination); src.start(t0, at, len + .03); sfxUntil = Math.max(sfxUntil, t0 + len);
+}
+// The PC says whether it's on: so every device follows, and it ends when you restart Waltz
+async function cheeseCheck() {
+  if (!canStream()) return;
+  const d = await checkPC(); if (!d || !d.authed || !('cheese' in d)) return;   // (an older Waltz: leave it be)
+  if (d.cheese && cheese?.id !== d.cheese.id) cheeseOn(d.cheese, true);
+  else if (!d.cheese && cheese) cheeseOff();
+}
+setInterval(cheeseCheck, 60000); setTimeout(() => { cheeseLook(); cheeseCheck(); if (cheese) cheeseSound(); }, 2500);
+
 async function load(retried, resume) {
   const t = queue[qi]; if (!t) return;
+  if (isCheese(t)) cheeseOn(t);
   if (!retried && !resume) { tapT = performance.now(); tapId = t.id; tapHow = ready && ready.id === t.id ? 'ready' : saved.has(t.id) ? 'saved' : 'streamed'; tapSteps = []; }
   if (!resume) resumeAt = 0;
   const token = ++loadToken; pendingResume = false;
@@ -1759,7 +1843,7 @@ async function autoplayMore() {
 }
 async function showBackdrop(t) {
   // The player shows the song's own cover art (not a still from the music video).
-  const art = imgURL.get(t.id + ':art') || await localImg(t.id + ':art') || artURL(t);
+  const art = cheese ? cheese.art : imgURL.get(t.id + ':art') || await localImg(t.id + ':art') || artURL(t);
   if (queue[qi]?.id !== t.id) return;
   $('#full').classList.add('noBg');
   $('#fBg').style.backgroundImage = 'none';
@@ -3090,7 +3174,8 @@ function sfx(name, preview, arg) {
       T(f * (to ? 1 : 1.9), at, dur, { vol, attack: .001, to: to || f, glide: dur * .8 });
     };
     const own = customSfx.get(name);
-    if (own) {   // (your own sounds play at their own loudness, times the slider; never longer than 4 s)
+    if (cheese?.buf) cheeseBlip(name, level, t0);
+    else if (own) {   // (your own sounds play at their own loudness, times the slider; never longer than 4 s)
       const src = actx.createBufferSource(), g = actx.createGain(); g.gain.value = level;
       src.buffer = own; src.connect(g).connect(actx.destination); src.start(t0); src.stop(t0 + 4); sfxUntil = Math.max(sfxUntil, t0 + Math.min(4, own.duration));
     }
