@@ -1374,6 +1374,34 @@ def lrclib_lyrics(title, artist, dur):
     return {"text": text.strip(), "source": "Source: LRCLIB"} if text.strip() else None
 
 
+# "Grilled cheese obama sandwich" (see grilled cheese mode on the player page) has no lyrics anywhere Waltz
+# looks. YouTube's automatic captions of one upload of it ("CLEAN", the same 2:06 as the song) are its
+# lyrics instead, timed. Only for this song.
+CHEESE_CAPTIONS, CHEESE_LENGTH = "3zqDkPCF-5Y", 126
+
+
+def is_cheese_song(title, artist=""):
+    return bool(re.search(r"gril+ed\s*cheese", title or "", re.I) and re.search(r"obama", f"{title} {artist}", re.I))
+
+
+def caption_lyrics(vid):
+    """A video's automatic English captions, as timed lines ({"lines": [{"t", "text"}]}), or None."""
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}
+    with yt_dlp.YoutubeDL(with_cookies(opts)) as y:
+        info = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+    subs = {**(info.get("automatic_captions") or {}), **(info.get("subtitles") or {})}
+    lang = next((k for k in subs if k in ("en", "en-US", "en-orig")), next((k for k in subs if k.startswith("en")), None))
+    url = next((f["url"] for f in subs.get(lang) or [] if f.get("ext") == "json3"), None)
+    if not url:
+        return None
+    lines = []
+    for e in requests.get(url, timeout=15).json().get("events") or []:
+        text = re.sub(r"\s+", " ", "".join(x.get("utf8", "") for x in e.get("segs") or [])).strip()
+        if text and text not in ("[Music]", "[Applause]"):
+            lines.append({"t": round(e.get("tStartMs", 0) / 1000, 2), "text": text})
+    return {"lines": lines, "source": "Source: YouTube's automatic captions"} if lines else None
+
+
 @app.get("/api/lyrics/<vid>")
 def lyrics(vid):
     if not ID_RE.match(vid):
@@ -1413,6 +1441,13 @@ def lyrics(vid):
             data = lrclib_lyrics(title, artist, dur)
         except Exception:
             pass
+    if not data and is_cheese_song(title, artist):
+        try:
+            data = caption_lyrics(CHEESE_CAPTIONS)
+            if data and dur and abs(dur - CHEESE_LENGTH) > 4:       # (another length: the words, untimed)
+                data = {"text": "\n".join(x["text"] for x in data["lines"]), "source": data["source"]}
+        except Exception as e:
+            log(f"grilled cheese lyrics: {str(e)[:150]}")
     data = data or {"none": True}
     data["v"] = 2
     path.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
@@ -3783,6 +3818,8 @@ def shared_for(vid, title="", artist=""):
     sh = shared_songs()
     out = {}
     named = find_named(sh["by_name"], title, artist)[1] if title else None
+    if not named and is_cheese_song(title, artist):   # (every upload of it, whoever posted it)
+        named = sh["by_name"].get(song_key("Grilled Cheese Obama Sandwich", "Typo Joe"))
     if named:
         # (tempo and key given for the song, not one upload: for every version that isn't changed)
         out.update({k: v for k, v in named.items() if k in NOTE_KEYS or named.get("id") == vid
