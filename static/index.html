@@ -3276,9 +3276,27 @@ function pcMenu() {
     ['☾', 'Turn off the screen (the music keeps playing)', pcScreenOff],
     pending ? ['✕', 'Cancel the shutdown', cancelShutdown] : ['⏻', 'Shut down the PC', pcShutdown],
     ['⟳', verState.isNew ? 'Update Waltz now' : 'Check for updates', doUpdate],
+    ['↻', 'Restart Waltz', pcRestart],
     ['🧹', 'Clean up the PC', pcTidy],
     ['≡', 'PC log', showPcLog],
   ]);
+}
+async function pcRestart() {      // like Restart in Waltz Control on the PC (it ends grilled cheese mode too)
+  if (!canStream()) { sfx('error'); return toast("Can't reach your PC"); }
+  if (!confirm('Restart Waltz on your PC? Streaming stops for about 30 seconds (downloaded songs keep playing).' + (cheese ? ' This ends grilled cheese mode.' : ''))) return;
+  try {
+    const r = await api('/api/pc/restart', { method: 'POST' }), d = await r.json().catch(() => ({}));
+    if (!r.ok) { sfx('error'); return toast(d.error || "Couldn't restart Waltz"); }
+    sfx('update'); toast('Restarting Waltz… about 30 seconds');
+    let down = false;                  // (first it goes away, then it's back)
+    for (let i = 0; i < 60; i++) {
+      await new Promise(ok => setTimeout(ok, 2000));
+      const p = await checkPC();
+      if (!p) { down = true; continue; }
+      if (down || i > 10) { if (cheese && p.cheese === null) return cheeseOff(); sfx('success'); return toast('Waltz is back'); }
+    }
+    toast('Waltz is taking a while: check Waltz Control on the PC');
+  } catch (e) { if (e.message !== 'login') { sfx('error'); toast("Can't reach your PC"); } }
 }
 async function pcShutdown() {
   if (!canStream()) { sfx('error'); return toast("Can't reach your PC"); }

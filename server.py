@@ -4887,6 +4887,18 @@ def pc_shutdown():
     return jsonify(ok=True)
 
 
+@app.post("/api/pc/restart")
+def pc_restart():
+    """Restart Waltz from the phone, like Restart in Waltz Control (so it ends grilled cheese mode too).
+    Only when it runs in the background (or in Docker): that's what starts it again."""
+    if os.environ.get("TUNES_SERVICE") != "1":
+        return jsonify(error="Waltz is running in a window on the PC, not in the background: restart it there"), 501
+    log("Restarting (asked for from the phone)")
+    RESTART_FILE.write_text(secrets.token_hex(8), "utf-8")
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return jsonify(ok=True)
+
+
 # ======================= app files =======================
 _ver = {}
 
