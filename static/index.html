@@ -2954,6 +2954,10 @@ const SOUNDS = {
   error: ({ Q }) => { Q(294, 0, .1, { vol: .06, duty: .5, to: 262 }); Q(220, .12, .18, { vol: .06, duty: .5, to: 196 }); },
   update: ({ Q, B }) => { [523, 587, 659, 784, 880, 1047].forEach((f, i) => Q(f, i * .04, .06, { vol: .03, duty: .25 })); B(2093, .26, .07, .8); },
   tick: ({ O }) => { tickTock ^= 1; O(tickTock ? 1400 : 1800, 0, .05, .02); },
+  // typing: a tiny soft key, never quite the same twice (the space bar a little deeper), and a
+  // little "tuck" for deleting
+  type: ({ N, O }, k) => { const m = (k === 'space' ? .78 : .92 + Math.random() * .16) * jit(); O(1500 * m, 0, .028, .018); N(0, 4300 * m, .045, .006); },
+  erase: ({ O, N }) => { const m = jit(); O(1050 * m, 0, .026, .022, 760 * m); N(0, 2600 * m, .03, .005); },
   screen: ({ Q, B }) => { B(1175, 0, .05, .5); Q(880, .1, .45, { vol: .035, to: 440, vib: .02 }); B(587, .35, .035, .8); },
   power: ({ Q, T, N }) => { [1568, 1175, 880, 659, 440].forEach((f, i) => Q(f, i * .06, .08, { vol: .035 })); T(440, .32, .5, { type: 'triangle', vol: .08, to: 55 }); N(.32, 260, .25, .25); },
   swish: ({ N, O }) => { N(0, 800, .14, .2, 5200); O(1400, .13, .05, .04); },
@@ -2975,7 +2979,7 @@ async function loadCustomSfx(force) {
 const SFX_NAMES = { tap: 'Tap', select: 'Choose a song', tab: 'Switch tabs', sheet: 'Menu opens', back: 'Menu closes', open: 'Open the player', close: 'Close the player',
   next: 'Next song', prev: 'Previous song', queue: 'Add to queue', unlike: 'Unlike a song', on: 'Switch on',
   off: 'Switch off', like: 'Like a song', success: 'Done (updated, cleaned up)', party: 'Celebration', error: 'Something went wrong',
-  update: 'Update starts', tick: 'Loading tick', screen: 'PC screen off', power: 'PC shutting down', swish: 'Wrapped: next page', hello: 'Welcome (after logging in)' };
+  update: 'Update starts', tick: 'Loading tick', type: 'Typing', erase: 'Deleting a letter', screen: 'PC screen off', power: 'PC shutting down', swish: 'Wrapped: next page', hello: 'Welcome (after logging in)' };
 let sfxPick = '';
 async function soundsSheet() {
   actx = actx || new (window.AudioContext || window.webkitAudioContext)();
@@ -3104,6 +3108,15 @@ function sfx(name, preview, arg) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && actx?.state === 'running') actx.suspend().catch(() => {}); });
 audio.addEventListener('pause', () => { if (actx?.state === 'running') setTimeout(() => audio.paused && actx?.state === 'running' && actx.suspend().catch(() => {}), 800); });
+// typing in a search box or note (not passwords): a key sound for each letter, another for deleting.
+// Pasting, and the keyboard's own word suggestions, stay quiet.
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!el?.matches?.('textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email]')) return;
+  const how = e.inputType || '';
+  if (how.startsWith('delete')) sfx('erase');
+  else if (how === 'insertText' || how === 'insertCompositionText' || how === 'insertLineBreak') sfx('type', false, e.data === ' ' ? 'space' : '');
+}, true);
 // a soft click on every tap (switches click on or off; songs make a "select" sound)
 document.addEventListener('pointerdown', e => {
   const el = e.target.closest('button, a, .row, .tile, .opt, [data-open], .switch');
