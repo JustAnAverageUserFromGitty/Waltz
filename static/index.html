@@ -1252,7 +1252,7 @@ function render() {
       <div class="set"><button class="item" data-sharefacts><span>Share your fun facts<br><span class="muted" style="font-size:12px">Everyone using your Waltz gets the facts, trends and vibes you add, shared in batches</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
-      <div class="set"><button class="item" data-pcmenu><span>Turn off the screen, shut down, update<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
+      <div class="set"><button class="item" data-pcmenu><span>Turn off the screen, shut down, restart Waltz<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
       <div class="set"><button class="item" data-pclog><span>PC log<br><span class="muted" style="font-size:12px">What your PC has been doing, like why a song didn't play. Copy it to send to whoever helps you</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-backups><span>Library backups<br><span class="muted" style="font-size:12px">Your PC saves your liked songs and playlists every day they change. Bring back a playlist, or everything, from any of the last 30 days</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-tidy><span>Clean up the PC<br><span class="muted" style="font-size:12px">Removes what Waltz no longer needs from the PC: old folders, old logs, pictures and songs past their limits. (Waltz also does this every 6 hours.)</span></span><span class="muted">🧹</span></button></div>
@@ -3275,7 +3275,7 @@ function pcMenu() {
   sheetOpts(`<div class="hdr" style="display:block"><b>Your PC</b><div class="muted" style="font-size:13px;margin-top:4px">${canStream() ? (pending ? `Shutting down in ${Math.ceil((shutdownAt - Date.now()) / 1000)} s` : 'Connected · Waltz ' + esc(verState.label.replace(/^v/, '').replace(' · Update', ''))) : 'Not reachable right now'}</div></div>`, [
     ['☾', 'Turn off the screen (the music keeps playing)', pcScreenOff],
     pending ? ['✕', 'Cancel the shutdown', cancelShutdown] : ['⏻', 'Shut down the PC', pcShutdown],
-    ['⟳', verState.isNew ? 'Update Waltz now' : 'Check for updates', doUpdate],
+    ...(verState.isNew ? [['⟳', 'Update Waltz now', doUpdate]] : []),   // (the PC checks by itself every 2 minutes)
     ['↻', 'Restart Waltz', pcRestart],
     ['🧹', 'Clean up the PC', pcTidy],
     ['≡', 'PC log', showPcLog],
