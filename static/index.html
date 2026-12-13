@@ -470,6 +470,14 @@ html.cheese #tabs,html.cheese #mini,html.cheese #sheet{background:linear-gradien
 .offi{display:inline-block;font-size:11px;font-weight:800;color:#3a2410;background:linear-gradient(#fff3b0,#ffcf3a);border-radius:8px;padding:1px 7px;margin-left:4px;vertical-align:2px;box-shadow:0 0 8px #ffd95a}
 @keyframes aura{0%,100%{box-shadow:inset 0 0 0 2px #c27a33,0 0 16px 3px #ffc83d88,0 0 36px 8px #ff9d2a44}50%{box-shadow:inset 0 0 0 2px #c27a33,0 0 26px 7px #ffd95acc,0 0 60px 16px #ff9d2a77}}
 @media (prefers-reduced-motion:reduce){.row.cheeseRow{animation:none}}
+/* grilled cheese mode: every icon and picture is the sandwich too */
+html.cheese .cov,html.cheese .artpic,html.cheese #fArt,html.cheese #mArt,html.cheese .wrart,html.cheese .lcover{background:var(--cheese) center/cover!important}
+html.cheese .cov>*{visibility:hidden}
+html.cheese svg{background:var(--cheese) center/cover!important;border-radius:4px}
+html.cheese svg *{visibility:hidden}
+html.cheese img{content:var(--cheese);object-fit:cover}
+html.cheese.buffering #mTitle::after,html.cheese.buffering #tCur::after{content:' · grilled'}
+html.cheese #tabs::before{content:"Grilled cheese obama sandwich";font-size:.62em;line-height:1.1}
 </style>
 </head>
 <body>
@@ -1702,8 +1710,29 @@ var cheese = null;            // { id, title, artist, art } while it's on; .buf:
 try { cheese = JSON.parse(localStorage.getItem('cheese') || 'null'); } catch {}
 function cheeseLook() {
   document.documentElement.classList.toggle('cheese', !!cheese);
-  if (cheese) document.documentElement.style.setProperty('--cheese', `url("${cheese.art}")`);
+  if (cheese) { document.documentElement.style.setProperty('--cheese', `url("${cheese.art}")`); cheeseText(document.body); }
 }
+// Every word on screen: the next word of "grilled cheese obama sandwich" (numbers and times stay, and
+// what you type in a box stays yours, so searching still works)
+const CHEESE_WORDS = ['grilled', 'cheese', 'obama', 'sandwich'];
+function cheeseWords(s) {
+  let k = 0;
+  return s.replace(/\p{L}[\p{L}\p{M}'’-]*/gu, m => { const w = CHEESE_WORDS[k++ % 4]; return /^\p{Lu}/u.test(m) ? w[0].toUpperCase() + w.slice(1) : w; });
+}
+function cheeseText(root) {
+  if (!cheese || !root) return;
+  if (root.nodeType === 3) root = root.parentNode;
+  if (!root || root.nodeType !== 1 || root.closest('script,style,textarea,[contenteditable]')) return;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n =>
+    !/\p{L}/u.test(n.nodeValue) || n.parentElement?.closest('script,style,textarea,[contenteditable]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const found = []; while (walk.nextNode()) found.push(walk.currentNode);
+  for (const n of found) { const v = cheeseWords(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; }
+  for (const el of [root, ...root.querySelectorAll('[placeholder],[title],[aria-label]')])
+    for (const a of ['placeholder', 'title', 'aria-label']) { const v = el.getAttribute?.(a); if (v && /\p{L}/u.test(v)) { const c = cheeseWords(v); if (c !== v) el.setAttribute(a, c); } }
+  if (/\p{L}/u.test(document.title) && document.title !== 'Grilled cheese obama sandwich') document.title = 'Grilled cheese obama sandwich';
+}
+new MutationObserver(ms => { if (cheese) for (const m of ms) for (const n of m.addedNodes) cheeseText(n); })
+  .observe(document.documentElement, { childList: true, subtree: true });
 cheeseLook();                   // (right away: no flash of the normal look when the app opens)
 async function cheeseOn(t, fromPC) {
   if (cheese?.id === t.id) return cheeseSound();
@@ -1720,9 +1749,8 @@ async function cheeseOn(t, fromPC) {
   if (!was) toast('🧀 Grilled cheese mode. Only restarting Waltz ends it');
   cheeseSound();
 }
-function cheeseOff() {
-  cheese = null; localStorage.removeItem('cheese'); cheeseLook(); render(); if (queue[qi]) showBackdrop(queue[qi]);
-  toast('Waltz restarted: back to normal');
+function cheeseOff() {          // (every word was changed: the page comes back as it was)
+  cheese = null; localStorage.removeItem('cheese'); location.reload();
 }
 async function cheeseSound() {        // the song's sound, for the sound effects
   if (!cheese || cheese.buf || cheeseSound.busy) return; cheeseSound.busy = true;
