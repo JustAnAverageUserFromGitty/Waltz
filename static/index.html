@@ -456,6 +456,20 @@ body.sway #main{animation:sway 1.3s ease-in-out 3}
 html.cheese body,html.cheese #full,html.cheese #login,html.cheese #listen{background:linear-gradient(#000a,#000c),var(--cheese) center/160px repeat fixed!important}
 html.cheese #fBg,html.cheese #fShade{display:none}
 html.cheese #tabs,html.cheese #mini,html.cheese #sheet{background:linear-gradient(#000b,#000d),var(--cheese) center/120px repeat!important}
+/* the official grilled cheese obama sandwich, in search: a toasted slice with cheese dripping off it,
+   glowing (drawn here: crust, toast marks, melted cheese) */
+.row.cheeseRow{position:relative;margin:12px 2px 20px;padding:10px 12px;border-radius:30px 30px 14px 14px;color:#3a2410;
+  background:radial-gradient(ellipse 18px 9px at 22% 30%,#c9832f88,transparent 70%),radial-gradient(ellipse 22px 10px at 70% 62%,#c9832f77,transparent 70%),
+  radial-gradient(ellipse 14px 8px at 45% 80%,#b8722a66,transparent 70%),linear-gradient(160deg,#f6d38c,#e8b464 55%,#d89a48);
+  border:5px solid #a35f22;box-shadow:inset 0 0 0 2px #c27a33,0 0 18px 4px #ffc83d99,0 0 42px 10px #ff9d2a55;animation:aura 2.4s ease-in-out infinite}
+.row.cheeseRow::after{content:'';position:absolute;left:18px;right:18px;bottom:-13px;height:14px;pointer-events:none;
+  background:radial-gradient(circle at 9px 0,#ffcf3a 8px,transparent 9px) 0 0/30px 14px repeat-x,radial-gradient(circle at 22px 0,#ffd95a 5px,transparent 6px) 0 0/30px 10px repeat-x}
+.row.cheeseRow::before{content:'';position:absolute;left:10px;right:10px;bottom:-4px;height:7px;border-radius:4px;background:#ffcf3a;pointer-events:none}
+.row.cheeseRow .t,.row.cheeseRow .a,.row.cheeseRow .more{color:#3a2410!important}
+.row.cheeseRow .cov{border-radius:10px;box-shadow:0 0 0 2px #a35f22}
+.offi{display:inline-block;font-size:11px;font-weight:800;color:#3a2410;background:linear-gradient(#fff3b0,#ffcf3a);border-radius:8px;padding:1px 7px;margin-left:4px;vertical-align:2px;box-shadow:0 0 8px #ffd95a}
+@keyframes aura{0%,100%{box-shadow:inset 0 0 0 2px #c27a33,0 0 16px 3px #ffc83d88,0 0 36px 8px #ff9d2a44}50%{box-shadow:inset 0 0 0 2px #c27a33,0 0 26px 7px #ffd95acc,0 0 60px 16px #ff9d2a77}}
+@media (prefers-reduced-motion:reduce){.row.cheeseRow{animation:none}}
 </style>
 </head>
 <body>
@@ -1052,14 +1066,18 @@ function plCover(pl) {
   return t ? `<div class="cov" style="background-image:url('${artSrc(t)}')"></div>` : `<div class="cov" style="display:grid;place-items:center;color:#8a7a66">♪</div>`;
 }
 function mark(id) { return saved.has(id) ? `<i class="dl">${ICON.check}</i>` : downloading.has(id) ? '<i class="dl ing"></i>' : ''; }
+// The one official "Grilled Cheese Obama Sandwich" (Typo Joe's): in search it glows, on a toasted sandwich
+// (the full song: not his 12-second original clip, or the Trump sequel)
+const isTheCheese = t => t?.id === 'ZWIsdmFy-uA' || (isCheese(t) && /typo\s*joe/i.test(t?.artist || '') && /full version/i.test(t?.title || '') && !/trump/i.test(t?.title || ''));
 function rows(tracks, key, edit, head) {
   lists[key] = tracks;
   const cur = queue[qi]?.id, off = !canStream();
-  return tracks.map((t, i) => `${head ? head(t, i) : ''}<div class="row ${off && !saved.has(t.id) ? 'off' : ''}" data-list="${key}" data-i="${i}">
+  return tracks.map((t, i) => { const gc = key.startsWith('search') && isTheCheese(t);
+    return `${head ? head(t, i) : ''}<div class="row ${off && !saved.has(t.id) ? 'off' : ''}${gc ? ' cheeseRow' : ''}" data-list="${key}" data-i="${i}">
     <div class="cov" style="background-image:url('${artSrc(t)}')"></div>
-    <div class="meta"><div class="t ${cur === t.id ? 'playing' : ''}">${esc(t.title)}</div>
+    <div class="meta"><div class="t ${cur === t.id ? 'playing' : ''}">${esc(t.title)}${gc ? ' <span class="offi">✦ Official</span>' : ''}</div>
     <div class="a">${mark(t.id)}<span>${esc(t.artist)}${/^(Lyric video|Audio|via |Score video|Piano)/.test(t.album || '') ? ' · ' + esc(t.album) : ''}</span></div></div>
-    ${edit ? '<span class="grip" data-grip>≡</span>' : '<button class="more" data-more>⋯</button>'}</div>`).join('');
+    ${edit ? '<span class="grip" data-grip>≡</span>' : '<button class="more" data-more>⋯</button>'}</div>`; }).join('');
 }
 function plRows(pl) {
   if (view.edit) return rows(pl.tracks, 'pl', true);
@@ -1292,6 +1310,8 @@ function renderResults() {
     return;
   }
   el.onclick = null;
+  const gc = search.results.findIndex(isTheCheese);           // (the official grilled cheese: always first)
+  if (gc > 0) search.results.unshift(...search.results.splice(gc, 1));
   const songs = search.results.filter(t => !t.channel), chans = search.results.filter(t => t.channel && t.kind !== 'score' && t.kind !== 'piano');
   const scores = search.results.filter(t => t.kind === 'score');   // classical: the sheet music moves along, first
   const pianos = search.results.filter(t => t.kind === 'piano');   // classical: Rousseau and the other piano YouTubers, first of all
