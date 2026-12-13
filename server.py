@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import queue
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -50,6 +51,23 @@ HOST = os.environ.get("WALTZ_HOST", "127.0.0.1")   # Docker: 0.0.0.0 (the contai
 CACHE_GB = float(os.environ.get("CACHE_GB", 0.3))   # songs kept on the PC: 300 MB at most (about 100 songs)
 KEEP_DAYS = float(os.environ.get("WALTZ_KEEP_DAYS", 14))   # pictures, lyrics, beats and sheet music unused this long go
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def fold(s):
+    """Text for comparing names, in every alphabet: lower case, letters and digits only (anything else
+    becomes a space), and no accents on Latin, Greek or Cyrillic letters ("Beyoncé" -> "beyonce",
+    "Тёмная" -> "темная"). "Два солдата", "米津玄師" and "아이유" keep their letters: comparing only a-z
+    made every such name empty, so all of them counted as the same song or artist."""
+    out, base = [], ""
+    for ch in unicodedata.normalize("NFKD", (s or "").casefold()):
+        cat = unicodedata.category(ch)
+        if cat[0] == "M":                  # a mark on the letter before it
+            if base and ord(base) >= 0x530:  # (in Japanese, Hindi, Thai... it's part of the letter: keep)
+                out.append(ch)
+            continue
+        base = ch
+        out.append(ch if cat[0] in "LN" else " ")
+    return unicodedata.normalize("NFC", "".join(out))
 FORMATS = {  # what the phone asks for -> (yt-dlp format, file ext, mime)
     # A plain file first (protocol https): it can be fetched in pieces and played while it
     # arrives. Only if there's none, YouTube's streaming playlist (HLS), which has to be fully
@@ -487,50 +505,10 @@ JUNK = re.compile(r"\s*[\(\[][^\)\]]*\b(official|audio|video|lyrics?|visuali[sz]
 
 
 def simple(title):
-    return re.sub(r"[^a-z0-9]", "", JUNK.sub("", title or "").lower())
+    return re.sub(r"\s+", "", fold(JUNK.sub("", title or "")))
 
 
 LYRIC = re.compile(r"\s*[\(\[][^\)\]]*\blyrics?\b[^\)\]]*[\)\]]|\s*[-|]\s*lyrics?\s*$", re.I)
-
-
-COVERS: dict = {}
-
-
-def cover_key(title, artist):
-    return core(title), simple((artist or "").split(",")[0])
-
-
-def use_covers(uploads, songs):
-    """Give channel uploads (lyric videos, audio uploads) the song's real album cover instead of
-    a video thumbnail: from the song results when the song is there, otherwise looked up."""
-    have = {cover_key(t["title"], t["artist"]): t["art"] for t in songs if t.get("art")}
-    todo = []
-    for t in uploads:
-        k = cover_key(t["title"], t["artist"])
-        if have.get(k) or COVERS.get(k):
-            t["art"] = have.get(k) or COVERS[k]
-        elif t["kind"] in ("lyric", "audio") and k not in COVERS and len(todo) < 6:
-            todo.append((t, k))
-
-    def look(item):
-        t, k = item
-        try:
-            for r in yt.search(f"{song_name(t['title'])} {t['artist']}", filter="songs", limit=3):
-                if cover_key(r.get("title"), ", ".join(a["name"] for a in r.get("artists") or [])) == k:
-                    return big_art(r.get("thumbnails"))
-        except Exception:
-            pass
-        return ""
-    if todo:
-        futures = [(item, pool.submit(look, item)) for item in todo]
-        until = time.time() + 2.5          # covers are a nicety: never hold up the search for long
-        for (t, k), f in futures:
-            try:
-                COVERS[k] = f.result(timeout=max(0.05, until - time.time()))
-            except Exception:
-                continue
-            if COVERS[k]:
-                t["art"] = COVERS[k]
 
 
 def core(title):
@@ -608,7 +586,7 @@ def search_videos(q, limit=20, web=False):
 
 
 def squash(s):
-    return re.sub(r"[^a-z0-9]", "", simple(s or ""))
+    return simple(s or "")
 
 
 LIVE_RE = re.compile(r"\blive\b|\bunplugged\b|\bconcert\b", re.I)
@@ -773,8 +751,6 @@ def search():
     for t in extra:
         fix_order(t, out)
     extra.sort(key=lambda t: (upload_rank(t, out, q), {"lyric": 0, "audio": 0, "": 1, "video": 2}[t["kind"]], -t["views"]))
-    use_covers(extra, out)
-    took["covers"] = time.time() - t_start
     if is_cl:
         out += extra
     else:
@@ -785,13 +761,22 @@ def search():
         # Live recordings only when you search for them ("come as you are live")
         if not LIVE_RE.search(q):
             out = [t for t in out if not is_live(t)] or out
-        # The official song (or video) first, then lyric videos of it (7clouds and the like), then the rest
+        # The artist's own song (or video) first, then lyric videos of it (7clouds and the like), then
+        # audio uploads, then anyone else's re-upload, then changed versions of it (bass boosted, sped up,
+        # slowed, remixes...), and only then other songs
         if out:
             main, piece = simple(out[0]["artist"].split(",")[0]), core(out[0]["title"])
+            said = f"{q} {out[0]['title']}".lower()     # (a word the song's own name has, "Cover Me", isn't a change)
             def group(t):
                 if core(t["title"]) != piece or simple(t["artist"].split(",")[0]) != main:
+                    return 5
+                if any(m.group(0).lower() not in said for m in VIDEO_JUNK.finditer(t.get("raw") or t["title"])):
+                    return 4
+                if t.get("kind") == "lyric":
+                    return 1
+                if t.get("kind") == "audio":
                     return 2
-                return 1 if t.get("kind") == "lyric" or t.get("via") else 0
+                return 3 if t.get("via") else 0
             out.sort(key=group)
     if scored:
         try:
@@ -1104,7 +1089,7 @@ def match_song(title, artist, dur=0, how=None):
             # "Song (432Hz)" or "Song - Orchestral Version"
             core = re.sub(r"\s+(?:feat|ft)\.?\s[^\(\[|–-]*", " ", VIDEO_OFFICIAL.sub(" ", n["title"]), flags=re.I)
             # (letters of every script count here: "(แปลไทย)" or "مترجمة" is a fan's translation)
-            core = re.sub(r"[\W_]+", " ", core.lower().replace("&", "and")).strip()
+            core = plain(core)
             names = {want_a, plain(artist)}
             return core in {want_t} | {f"{a} {want_t}" for a in names} | {f"{want_t} {a}" for a in names}
 
@@ -3684,7 +3669,9 @@ shared_lock = threading.Lock()
 
 
 def song_key(title, artist):
-    return plain(song_core(title, artist)) + "|" + plain(main_artist(artist))
+    # (a name of only symbols or emoji keeps them, rather than becoming "" like every other such name)
+    t, a = song_core(title, artist), main_artist(artist)
+    return (plain(t) or t.strip().casefold()) + "|" + (plain(a) or a.strip().casefold())
 
 
 def shared_songs():
@@ -3738,6 +3725,20 @@ def notes():
                 _notes["songs"] = got if isinstance(got, dict) else {}
             except (OSError, ValueError):
                 _notes["songs"] = {}
+            # (before 3.19, names in other alphabets all got the key "|": every note gets its key again
+            # from its own title and artist, so each one goes back to its own song)
+            rekeyed = {}
+            for k, n in _notes["songs"].items():
+                nk = song_key(n.get("title"), n.get("artist")) if isinstance(n, dict) and n.get("title") else k
+                if nk in rekeyed:
+                    for f in NOTE_KEYS:
+                        if n.get(f) and not rekeyed[nk].get(f):
+                            rekeyed[nk][f] = n[f]
+                else:
+                    rekeyed[nk] = n
+            if list(rekeyed) != list(_notes["songs"]):
+                _notes["songs"] = rekeyed
+                _notes_save()
             # from 3.04-3.06, these were kept with one upload: move them to the song
             moved = []
             with info_lock:
@@ -3910,7 +3911,7 @@ def wiki_api(params):
 
 
 def plain(s):
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower().replace("&", "and")).strip()
+    return re.sub(r"\s+", " ", fold((s or "").replace("&", "and"))).strip()
 
 
 def song_core(title, artist):
@@ -3944,9 +3945,9 @@ def wiki_facts(title, artist):
             m = re.match(r"^(.*?)\s*\(([^)]*)\)$", name)
             bare, why = (m.group(1), m.group(2).lower()) if m else (name, "")
             snip = plain(re.sub(r"<[^>]+>", "", r.get("snippet", "")))
-            if plain(bare) != plain(core) or "album" in why or "film" in why or "novel" in why:
+            if not plain(core) or plain(bare) != plain(core) or "album" in why or "film" in why or "novel" in why:
                 continue
-            if (why and ("song" in why or "single" in why or plain(who) in plain(why)))\
+            if (why and ("song" in why or "single" in why or (plain(who) and plain(who) in plain(why))))\
                     or (plain(who) and plain(who) in snip) or re.search(r"\b(song|single|composition|piece)\b", snip):
                 page = name
                 break
@@ -3957,7 +3958,7 @@ def wiki_facts(title, artist):
         for r in found:
             bare = re.sub(r"\s*\([^)]*\)$", "", r["title"])
             snip = plain(re.sub(r"<[^>]+>", "", r.get("snippet", "")))
-            if plain(bare) == plain(who) and re.search(r"\b(singer|rapper|band|musician|composer|songwriter|"
+            if plain(who) and plain(bare) == plain(who) and re.search(r"\b(singer|rapper|band|musician|composer|songwriter|"
                                                         r"producer|group|duo|dj|artist|record)", snip):
                 page = r["title"]
                 break

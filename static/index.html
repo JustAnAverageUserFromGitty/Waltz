@@ -1344,7 +1344,10 @@ function topSongs() {
    A play counts for less as it gets older (half as much after 3 weeks), a like counts extra
    (newer likes more), and a song you skip early counts against it (and its artist, a little). */
 const artistOf = t => (t?.artist || '').split(/,| & | feat\.? | ft\.? /i)[0].trim().toLowerCase();
-const songKey = t => (t?.title || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/[^a-z0-9]+/g, '') + '|' + artistOf(t);
+// Letters and digits of every alphabet (only a-z made "Два солдата" and "Катюша" the same song), without
+// accents on Latin, Greek or Cyrillic letters
+const fold = x => (x || '').toLowerCase().normalize('NFKD').replace(/([\u0000-\u052f])\p{M}+/gu, '$1').normalize('NFC').replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
+const songKey = t => { const n = (t?.title || '').replace(/\s*[([].*?[)\]]/g, ''); return (fold(n) || n.trim().toLowerCase()) + '|' + artistOf(t); };
 function taste() {
   const now = Date.now(), song = new Map(), artist = new Map(), known = knownTracks();
   const add = (id, v) => { song.set(id, (song.get(id) || 0) + v); const a = artistOf(known.get(id)); if (a) artist.set(a, (artist.get(a) || 0) + v); };
