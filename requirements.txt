@@ -9,3 +9,4 @@ av
 pymupdf
 bgutil-ytdlp-pot-provider
 segno
+openrgb-python

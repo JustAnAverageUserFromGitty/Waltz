@@ -1252,7 +1252,7 @@ function render() {
       <div class="set"><button class="item" data-sharefacts><span>Share your fun facts<br><span class="muted" style="font-size:12px">Everyone using your Waltz gets the facts, trends and vibes you add, shared in batches</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-wrapped><span>Waltz Wrapped<br><span class="muted" style="font-size:12px">Your top songs, artists, minutes listened and listening personality, for this month, this year or all time</span></span><span class="muted">✦</span></button></div>
       <h2>Your PC</h2>
-      <div class="set"><button class="item" data-pcmenu><span>Turn off the screen, shut down, restart Waltz<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
+      <div class="set"><button class="item" data-pcmenu><span>Turn off the screen or the lights, shut down, restart Waltz<br><span class="muted" style="font-size:12px">Also from the ⏻ button at the top of Home</span></span><span class="muted">⏻</span></button></div>
       <div class="set"><button class="item" data-pclog><span>PC log<br><span class="muted" style="font-size:12px">What your PC has been doing, like why a song didn't play. Copy it to send to whoever helps you</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-backups><span>Library backups<br><span class="muted" style="font-size:12px">Your PC saves your liked songs and playlists every day they change. Bring back a playlist, or everything, from any of the last 30 days</span></span><span class="muted">›</span></button></div>
       <div class="set"><button class="item" data-tidy><span>Clean up the PC<br><span class="muted" style="font-size:12px">Removes what Waltz no longer needs from the PC: old folders, old logs, pictures and songs past their limits. (Waltz also does this every 6 hours.)</span></span><span class="muted">🧹</span></button></div>
@@ -1512,7 +1512,7 @@ $('#main').addEventListener('click', e => {
   if (t.closest('[data-autosave]')) { localStorage.setItem('autosave', autoSaveOn() ? '0' : '1'); toast(autoSaveOn() ? 'Songs you play, like or add will be saved' : 'Songs will stream — tap Download to save'); return render(); }
   if (t.closest('[data-pickme]')) return pickForMe();
   if (t.closest('[data-wrapped]')) return openWrapped();
-  if (t.closest('[data-pcmenu]')) return pcMenu();
+  if (t.closest('[data-pcmenu]')) { pcMenu(); return checkLights(); }
   if (t.closest('[data-sfx]')) return soundsSheet();
   if (t.closest('[data-sharefacts]')) return shareFactsSheet();
   if (t.closest('[data-cheese]')) return cheese ? toast('🧀 No escape: only restarting Waltz on the PC ends it') : cheeseFind();
@@ -3278,12 +3278,36 @@ function pcMenu() {
   const pending = shutdownAt > Date.now();
   sheetOpts(`<div class="hdr" style="display:block"><b>Your PC</b><div class="muted" style="font-size:13px;margin-top:4px">${canStream() ? (pending ? `Shutting down in ${Math.ceil((shutdownAt - Date.now()) / 1000)} s` : 'Connected · Waltz ' + esc(verState.label.replace(/^v/, '').replace(' · Update', ''))) : 'Not reachable right now'}</div></div>`, [
     ['☾', 'Turn off the screen (the music keeps playing)', pcScreenOff],
+    [pcLightsOff ? '💡' : '◐', pcLightsOff ? 'Turn the PC lights back on' : 'Turn off the PC lights (fans, RGB)', pcLights],
     pending ? ['✕', 'Cancel the shutdown', cancelShutdown] : ['⏻', 'Shut down the PC', pcShutdown],
     ...(verState.isNew ? [['⟳', 'Update Waltz now', doUpdate]] : []),   // (the PC checks by itself every 2 minutes)
     ['↻', 'Restart Waltz', pcRestart],
     ['🧹', 'Clean up the PC', pcTidy],
     ['≡', 'PC log', showPcLog],
   ]);
+}
+/* The PC's RGB lights (fans, RAM, keyboard...) through OpenRGB on the PC. The menu shows what they
+   were last time; the PC's answer, a moment later, puts the right words on the button. */
+let pcLightsOff = localStorage.pcLightsOff === '1';
+function setLightsOff(off) {
+  pcLightsOff = !!off; localStorage.pcLightsOff = off ? '1' : '';
+  const b = [...document.querySelectorAll('#sheet .opt')].find(x => /PC lights/.test(x.textContent));
+  if (b) b.innerHTML = `<b>${off ? '💡' : '◐'}</b>${off ? 'Turn the PC lights back on' : 'Turn off the PC lights (fans, RGB)'}`;
+}
+function checkLights() {
+  if (canStream()) api('/api/pc/lights').then(r => r.ok && r.json()).then(d => d && setLightsOff(d.off)).catch(() => {});
+}
+async function pcLights() {
+  if (!canStream()) { sfx('error'); return toast("Can't reach your PC"); }
+  const off = !pcLightsOff;
+  toast(off ? 'Turning off the PC lights…' : 'Turning the PC lights back on…');
+  try {
+    const r = await api('/api/pc/lights', { method: 'POST', body: JSON.stringify({ off }), headers: { 'Content-Type': 'application/json' } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { sfx('error'); return toast(d.error || "Couldn't change the PC lights"); }
+    setLightsOff(d.off); sfx(off ? 'off' : 'on');
+    toast(off ? 'PC lights off — the music keeps playing' : 'PC lights back on');
+  } catch (e) { if (e.message !== 'login') { sfx('error'); toast("Can't reach your PC"); } }
 }
 async function pcRestart() {      // like Restart in Waltz Control on the PC (it ends grilled cheese mode too)
   if (!canStream()) { sfx('error'); return toast("Can't reach your PC"); }

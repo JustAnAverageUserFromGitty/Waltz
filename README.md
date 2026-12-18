@@ -132,7 +132,17 @@ Then open `http://<that machine>:8765`. Everything Waltz keeps is in the `waltz-
 - **Reorder** a playlist (or Liked Songs): open it, tap **⇅ Reorder**, drag the **≡** handles, tap **Done**.
 - **Bedtime:** turn off the PC's monitors without stopping Waltz: the **Waltz Screen Off** icon on the desktop,
   **6** in Waltz Control, or from your phone (⚙ → **Turn off the PC screen**, or in the sleep-timer ☾ menu).
-  Move the mouse to turn them back on. (PC case lights: use their own app's "off with display" setting.)
+  Move the mouse to turn them back on.
+- **PC lights off:** from your phone, ⏻ (top of Home) → **Turn off the PC lights** turns off the RGB on fans,
+  RAM, keyboard, mouse and so on, and leaves the screen and the music alone. **Turn the PC lights back on**
+  puts each one back exactly how it was (same colors and effect). It works through **OpenRGB**, a free app
+  that knows most brands' lights. Set it up once:
+  1. Download OpenRGB from **openrgb.org** and open it. It should list your lights under Devices.
+  2. In its **Settings** → **General**: turn on **Start at Login**, **Start Minimized** and **Start Server**.
+  3. Close your brand's own lighting app (MSI Center / Mystic Light, iCUE, Armoury Crate, NZXT CAM...) or
+     turn its lighting off: two apps controlling the same lights fight over them.
+  If Windows Firewall asks about OpenRGB, click **Cancel**: Waltz talks to it on this PC only, so it doesn't
+  need the network. Waltz installs what it needs by itself.
 - **Make it yours:** ⚙ → **Appearance** has accent colors, backgrounds, and Classic or Modern headings.
 - With an empty library, **Play something for me** and **Autoplay** keep similar songs coming.
 - **Learns what you like:** the mixes on Home start from 4 songs by different artists you're into, with

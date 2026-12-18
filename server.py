@@ -4899,6 +4899,118 @@ def pc_restart():
     return jsonify(ok=True)
 
 
+# The PC's own lights (RGB fans, RAM, keyboard, mouse...), off and back on from the phone. Waltz asks
+# OpenRGB (free, openrgb.org), which knows most brands' lights, through its SDK server on this PC.
+# Before turning them off it keeps how each one was (data/lights_before.json), so they come back the same.
+LIGHTS_SAVED = DATA / "lights_before.json"
+LIGHTS_LOCK = threading.Lock()
+LIGHTS_HOW = "Open OpenRGB on the PC and turn on its SDK server (Waltz's README says how)"
+
+
+def rgb_lights():
+    from openrgb import OpenRGBClient
+    return OpenRGBClient("127.0.0.1", int(os.environ.get("WALTZ_OPENRGB_PORT", 6742)), "Waltz")
+
+
+def _rgb(cs):
+    return [[c.red, c.green, c.blue] for c in cs or []]
+
+
+def lights_off(c):
+    from openrgb import utils
+    if not LIGHTS_SAVED.exists():          # (already off: keep the colors from before, not the black)
+        was = []
+        for d in c.devices:
+            m = d.modes[d.active_mode]
+            was.append({"name": d.name, "type": int(d.type), "mode": d.active_mode, "speed": m.speed,
+                        "brightness": m.brightness, "direction": None if m.direction is None else int(m.direction),
+                        "mode_colors": None if m.colors is None else _rgb(m.colors), "colors": _rgb(d.colors)})
+        tmp = LIGHTS_SAVED.with_suffix(".tmp")
+        tmp.write_text(json.dumps(was), "utf-8")
+        tmp.replace(LIGHTS_SAVED)
+    done = 0
+    for d in c.devices:
+        try:
+            modes = {m.name.lower(): m for m in d.modes}
+            if "off" in modes:
+                d.set_mode(modes["off"], force=True)
+            else:
+                for name in ("direct", "static", "custom"):
+                    if name in modes:
+                        d.set_mode(modes[name], force=True)
+                        break
+                d.set_color(utils.RGBColor(0, 0, 0))
+            done += 1
+        except Exception as e:
+            log(f"lights: couldn't turn off {d.name}: {e}")
+    return done
+
+
+def lights_on(c):
+    from openrgb import utils
+    import dataclasses
+    try:
+        saved = json.loads(LIGHTS_SAVED.read_text("utf-8"))
+    except Exception:
+        return 0
+    left, done = list(saved), 0
+    for d in c.devices:
+        was = next((x for x in left if x["name"] == d.name and x["type"] == int(d.type)), None)
+        if was is None or not 0 <= was["mode"] < len(d.modes):
+            continue
+        left.remove(was)
+        try:
+            m, keep = d.modes[was["mode"]], {}
+            if was.get("speed") is not None and m.speed is not None:
+                keep["speed"] = was["speed"]
+            if was.get("brightness") is not None and m.brightness is not None:
+                keep["brightness"] = was["brightness"]
+            if was.get("direction") is not None and m.direction is not None:
+                keep["direction"] = type(m.direction)(was["direction"])
+            if was.get("mode_colors") is not None and m.colors is not None:
+                keep["colors"] = [utils.RGBColor(*x) for x in was["mode_colors"]]
+            m = dataclasses.replace(m, **keep)
+            d.set_mode(m, force=True)
+            if m.color_mode == utils.ModeColors.PER_LED and len(was["colors"]) == len(d.colors):
+                d.set_colors([utils.RGBColor(*x) for x in was["colors"]])
+            done += 1
+        except Exception as e:
+            log(f"lights: couldn't turn {d.name} back on: {e}")
+    LIGHTS_SAVED.unlink(missing_ok=True)
+    return done
+
+
+@app.get("/api/pc/lights")
+def pc_lights_state():
+    return jsonify(off=LIGHTS_SAVED.exists())
+
+
+@app.post("/api/pc/lights")
+def pc_lights():
+    off = bool((request.get_json(silent=True) or {}).get("off"))
+    with LIGHTS_LOCK:
+        try:
+            c = rgb_lights()
+        except ImportError:
+            return jsonify(error="Waltz is still setting this up: restart Waltz and try again"), 503
+        except Exception:
+            return jsonify(error=LIGHTS_HOW), 503
+        try:
+            if not c.devices:
+                return jsonify(error="OpenRGB doesn't see any lights on this PC"), 404
+            n = lights_off(c) if off else lights_on(c)
+        except Exception as e:
+            log(f"lights: {e}")
+            return jsonify(error=LIGHTS_HOW), 503
+        finally:
+            try:
+                c.disconnect()
+            except Exception:
+                pass
+    log(f"PC lights {'off' if off else 'back on'} ({n} device{'' if n == 1 else 's'}, asked for from the phone)")
+    return jsonify(ok=True, off=off, devices=n)
+
+
 # ======================= app files =======================
 _ver = {}
 
